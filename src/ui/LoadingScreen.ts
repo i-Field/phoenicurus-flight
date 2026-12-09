@@ -1,3 +1,6 @@
+import { subscribeLanguage, syncDocumentMeta, t } from '../game/I18n.ts';
+import { LanguageSwitcher } from './LanguageSwitcher.ts';
+
 /**
  * Safe DOM controller for the minimalist translucent Sparrow Silhouette Loading Screen
  * and post-load "Press Start" gate.
@@ -9,9 +12,11 @@ export class LoadingScreen {
   private readonly root: HTMLElement | null;
   private readonly progressRoot: HTMLElement | null;
   private readonly fillRect: SVGRectElement | null;
+  private readonly brandTitleEl: HTMLElement | null;
   private readonly statusEl: HTMLElement | null;
   private readonly startBtn: HTMLButtonElement | null;
   private readonly cabinetBtn: HTMLButtonElement | null;
+  private readonly langSwitcher: LanguageSwitcher | null = null;
 
   private targetProgress = 0;
   private visualProgress = 0;
@@ -23,14 +28,37 @@ export class LoadingScreen {
   public onOpenCabinet?: () => void;
 
   constructor() {
+    syncDocumentMeta();
     this.root = document.getElementById('loading-screen');
     this.progressRoot = document.getElementById('sparrow-progress');
     this.fillRect = document.getElementById('sparrow-fill-rect') as SVGRectElement | null;
+    this.brandTitleEl = this.root?.querySelector('.loading-brand-title') ?? null;
     this.statusEl = document.getElementById('loading-status');
     this.startBtn = document.getElementById('press-start-btn') as HTMLButtonElement | null;
     this.cabinetBtn = document.getElementById('open-cabinet-start-btn') as HTMLButtonElement | null;
+    if (this.root) {
+      this.langSwitcher = new LanguageSwitcher('loading');
+      this.root.appendChild(this.langSwitcher.root);
+    }
     document.body.dataset.state = 'title';
+    this.syncLocalizedTexts();
+    subscribeLanguage(() => this.syncLocalizedTexts());
     this.applyVisualFill(0);
+  }
+
+  private syncLocalizedTexts(): void {
+    if (this.brandTitleEl) {
+      this.brandTitleEl.textContent = t('brandTitle');
+    }
+    if (this.statusEl && !this.hasError) {
+      this.statusEl.textContent = t('loadingStatus');
+    }
+    if (this.startBtn) {
+      this.startBtn.textContent = t('startFlightBtn');
+    }
+    if (this.cabinetBtn) {
+      this.cabinetBtn.textContent = t('openCabinetStartBtn');
+    }
   }
 
   private applyVisualFill(pct: number): void {
@@ -117,7 +145,9 @@ export class LoadingScreen {
 
   private isCabinetTarget(target: EventTarget | null): boolean {
     if (!(target instanceof Element)) return false;
-    return Boolean(target.closest('[data-cabinet], .cabinet-overlay, .start-cabinet-btn'));
+    return Boolean(
+      target.closest('[data-cabinet], [data-lang-ui], .lang-switcher, .cabinet-overlay, .start-cabinet-btn')
+    );
   }
 
   private isCabinetOpenInDom(): boolean {

@@ -27,6 +27,7 @@ export interface WorkerEnv {
   DB?: D1DatabaseLike;
   CACHE?: KVNamespaceLike;
   BOT_TOKEN?: string;
+  ADMIN_CHAT_ID?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
   ADMIN_SECRET?: string;
   WEBAPP_URL?: string;
@@ -326,6 +327,20 @@ async function callTelegramApi<T = unknown>(
   return (await res.json()) as { ok: boolean; result?: T; description?: string };
 }
 
+async function resolveWebhookSecret(env: WorkerEnv, workerOrigin: string): Promise<string> {
+  if (env.TELEGRAM_WEBHOOK_SECRET && env.TELEGRAM_WEBHOOK_SECRET.trim()) {
+    return env.TELEGRAM_WEBHOOK_SECRET.trim();
+  }
+  if (!env.BOT_TOKEN) return '';
+  const adminScope = (env.ADMIN_CHAT_ID || 'owner').trim();
+  const digest = await hmacSha256(
+    new TextEncoder().encode(env.BOT_TOKEN),
+    `phoenicurus:tg-webhook:v1:${workerOrigin}:${adminScope}`
+  );
+  // 64-char hex is strictly valid for Telegram secret_token ([A-Za-z0-9_-]{1,256}) and never leaks BOT_TOKEN
+  return bufferToHex(digest);
+}
+
 async function syncTelegramWebhook(
   env: WorkerEnv,
   workerOrigin: string,
@@ -336,10 +351,15 @@ async function syncTelegramWebhook(
   }
 
   const webhookUrl = `${workerOrigin}/telegram-webhook`;
+  const secretToken = await resolveWebhookSecret(env, workerOrigin);
+  const fingerprint = bufferToHex(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${webhookUrl}|${secretToken}`))
+  ).slice(0, 16);
+  const cacheValue = `${webhookUrl}#${fingerprint}`;
 
   if (
     !force &&
-    lastWebhookSyncedUrl === webhookUrl &&
+    lastWebhookSyncedUrl === cacheValue &&
     Date.now() - lastWebhookSyncAtMs < WEBHOOK_CACHE_TTL_SEC * 1000
   ) {
     return { synced: true, skipped: true, reason: 'memory-cached' };
@@ -348,8 +368,8 @@ async function syncTelegramWebhook(
   if (!force && env.CACHE) {
     try {
       const cached = await env.CACHE.get(WEBHOOK_CACHE_KEY);
-      if (cached === webhookUrl) {
-        lastWebhookSyncedUrl = webhookUrl;
+      if (cached === cacheValue) {
+        lastWebhookSyncedUrl = cacheValue;
         lastWebhookSyncAtMs = Date.now();
         return { synced: true, skipped: true, reason: 'cached' };
       }
@@ -362,16 +382,14 @@ async function syncTelegramWebhook(
     const payload: Record<string, unknown> = {
       url: webhookUrl,
       allowed_updates: ['message'],
+      secret_token: secretToken,
     };
-    if (env.TELEGRAM_WEBHOOK_SECRET) {
-      payload.secret_token = env.TELEGRAM_WEBHOOK_SECRET;
-    }
     const resp = await callTelegramApi(env.BOT_TOKEN, 'setWebhook', payload);
     if (resp.ok) {
-      lastWebhookSyncedUrl = webhookUrl;
+      lastWebhookSyncedUrl = cacheValue;
       lastWebhookSyncAtMs = Date.now();
       if (env.CACHE) {
-        await env.CACHE.put(WEBHOOK_CACHE_KEY, webhookUrl, {
+        await env.CACHE.put(WEBHOOK_CACHE_KEY, cacheValue, {
           expirationTtl: WEBHOOK_CACHE_TTL_SEC,
         });
       }
@@ -480,6 +498,9 @@ export default {
 
     // 1. Health & Diagnostics (/api/health?checkTelegram=1)
     if (url.pathname === '/api/health' && request.method === 'GET') {
+      if (env.BOT_TOKEN && ctx) {
+        ctx.waitUntil(syncTelegramWebhook(env, workerOrigin, false));
+      }
       let telegramInfo: Record<string, unknown> | undefined;
       if (url.searchParams.get('checkTelegram') === '1' && env.BOT_TOKEN) {
         try {
@@ -507,7 +528,8 @@ export default {
           dbBound: Boolean(env.DB),
           kvBound: Boolean(env.CACHE),
           botConfigured: Boolean(env.BOT_TOKEN),
-          webhookSecretConfigured: Boolean(env.TELEGRAM_WEBHOOK_SECRET),
+          adminBound: Boolean(env.ADMIN_CHAT_ID),
+          webhookSecretConfigured: Boolean(env.BOT_TOKEN),
           webappUrl: resolveWebAppUrl(env.WEBAPP_URL, workerOrigin),
           ...(telegramInfo ? { telegram: telegramInfo } : {}),
         },
@@ -715,15 +737,17 @@ export default {
 
     // 7. Telegram Bot Webhook (/telegram-webhook)
     if (url.pathname === '/telegram-webhook' && request.method === 'POST') {
-      if (env.TELEGRAM_WEBHOOK_SECRET) {
+      if (env.BOT_TOKEN) {
+        const expectedSecret = await resolveWebhookSecret(env, workerOrigin);
         const headerSecret = request.headers.get('X-Telegram-Bot-Api-Secret-Token') || '';
-        if (!headerSecret || !timingSafeEqualStr(headerSecret, env.TELEGRAM_WEBHOOK_SECRET)) {
+        if (!expectedSecret || !headerSecret || !timingSafeEqualStr(headerSecret, expectedSecret)) {
           return jsonResponse({ error: 'Forbidden' }, 403, null);
         }
       }
 
       let update: {
         message?: {
+          from?: { id?: number };
           chat?: { id?: number; type?: string };
           text?: string;
         };
@@ -734,12 +758,38 @@ export default {
         return jsonResponse({ error: 'Invalid JSON' }, 400, null);
       }
 
+      const fromId = update.message?.from?.id;
       const chatId = update.message?.chat?.id;
       const chatType = update.message?.chat?.type || 'private';
       const text = (update.message?.text || '').trim();
 
       if (chatId && env.BOT_TOKEN) {
-        if (text.startsWith('/top')) {
+        if (
+          text.startsWith('/stats') &&
+          env.ADMIN_CHAT_ID &&
+          fromId &&
+          String(fromId) === env.ADMIN_CHAT_ID.trim()
+        ) {
+          if (env.DB) {
+            await ensureD1Schema(env.DB);
+            const countRes = await env.DB.prepare(
+              `SELECT COUNT(*) AS cnt, SUM(total_taps) AS taps FROM players`
+            )
+              .bind()
+              .all<{ cnt: number; taps: number }>();
+            const row = countRes.results?.[0];
+            await callTelegramApi(env.BOT_TOKEN, 'sendMessage', {
+              chat_id: chatId,
+              text: `<b>Статистика сервера:</b>\nИгроков в D1: ${Number(row?.cnt ?? 0)}\nВсего тапов: ${Number(row?.taps ?? 0)}`,
+              parse_mode: 'HTML',
+            });
+          } else {
+            await callTelegramApi(env.BOT_TOKEN, 'sendMessage', {
+              chat_id: chatId,
+              text: 'База D1 пока не подключена.',
+            });
+          }
+        } else if (text.startsWith('/top')) {
           await sendTelegramTopLeaders(env, chatId);
         } else if (
           text.startsWith('/start') ||

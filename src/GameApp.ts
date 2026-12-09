@@ -17,6 +17,7 @@ import { BirdCamera } from './camera/BirdCamera.ts';
 import { AcousticSoundtrack } from './audio/AcousticSoundtrack.ts';
 import { VignetteDirector } from './game/VignetteDirector.ts';
 import { BIRD_SPECIES_MAP, getLeaderRankInfo } from './game/BirdCatalog.ts';
+import { subscribeLanguage, t, tBirdName, tRankTitle } from './game/I18n.ts';
 import { PlayerProfileStore } from './game/PlayerProfileStore.ts';
 import { TelegramBridge } from './game/TelegramBridge.ts';
 import { TutorialOverlay } from './ui/TutorialOverlay.ts';
@@ -346,15 +347,23 @@ export async function startGameApp(loadingScreen: LoadingScreen): Promise<void> 
     journalHud.setStarsCount(state.stars);
     const tapBreakdown = profileStore.getCurrentTapBreakdown();
     const rankInfo = getLeaderRankInfo(state.stats.leaderPower);
+    const curSpec = BIRD_SPECIES_MAP.get(state.selectedSpecies);
+    journalHud.updateFlightTelemetry(
+      sparrow.getAirspeed() * 3.6,
+      Math.max(0, sparrow.position.y),
+      sparrow.mode,
+      tBirdName(state.selectedSpecies, curSpec?.nameRu ?? 'Горихвостка')
+    );
     journalHud.updateTapperStatus({
       starsPerTap: tapBreakdown.effectiveStarsPerTap,
       leaderPower: state.stats.leaderPower,
-      rankTitleRu: rankInfo.current.titleRu,
+      rankTitleRu: tRankTitle(rankInfo.current.id, rankInfo.current.titleRu),
       combo: tapBreakdown.comboStreak,
       isFlying: sparrow.mode === 'flying',
     });
   };
   profileStore.subscribe(syncProfileToGame);
+  subscribeLanguage(() => syncProfileToGame());
   syncProfileToGame();
   profileStore.onStarEarned((delta, reason) => {
     journalHud.spawnStarToast(delta, reason);
@@ -399,10 +408,10 @@ export async function startGameApp(loadingScreen: LoadingScreen): Promise<void> 
     profileStore.recordDeedCompleted();
   };
   director.onWindowEscapedCallback = () => {
-    profileStore.addStars(20, 'Свобода в небе!');
+    profileStore.addStars(20, t('reasonFreedom'));
   };
   director.onCoronationCallback = () => {
-    profileStore.addStars(100, 'Коронация квартала!');
+    profileStore.addStars(100, t('reasonCoronation'));
     profileStore.unlockCrownFromCompletion();
   };
 
@@ -446,13 +455,18 @@ export async function startGameApp(loadingScreen: LoadingScreen): Promise<void> 
       lastTelemetryUiMs = nowMs;
       const curState = profileStore.getState();
       const specDef = BIRD_SPECIES_MAP.get(curState.selectedSpecies);
-      journalHud.updateFlightTelemetry(speedKmh, altitudeM, mode, specDef?.nameRu ?? 'Горихвостка');
+      journalHud.updateFlightTelemetry(
+        speedKmh,
+        altitudeM,
+        mode,
+        tBirdName(curState.selectedSpecies, specDef?.nameRu ?? 'Горихвостка')
+      );
       const tapBreakdown = profileStore.getCurrentTapBreakdown();
       const rankInfo = getLeaderRankInfo(curState.stats.leaderPower);
       journalHud.updateTapperStatus({
         starsPerTap: tapBreakdown.effectiveStarsPerTap,
         leaderPower: curState.stats.leaderPower,
-        rankTitleRu: rankInfo.current.titleRu,
+        rankTitleRu: tRankTitle(rankInfo.current.id, rankInfo.current.titleRu),
         combo: tapBreakdown.comboStreak,
         isFlying: mode === 'flying',
       });

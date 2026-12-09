@@ -1,4 +1,6 @@
 import type { BirdMode } from '../entities/SparrowController.ts';
+import { subscribeLanguage, t, tDeedLabel } from '../game/I18n.ts';
+import { LanguageSwitcher } from './LanguageSwitcher.ts';
 
 export type SparrowDeedId =
   | 'croissant_heist'
@@ -73,6 +75,7 @@ export const SPARROW_DEEDS: readonly SparrowDeedDef[] = [
 interface CachedDeedRow {
   li: HTMLLIElement;
   check: HTMLSpanElement;
+  labelEl: HTMLSpanElement;
 }
 
 /**
@@ -83,6 +86,8 @@ export class SparrowJournalHUD {
   private readonly root: HTMLDivElement;
   private readonly pillBtn: HTMLButtonElement;
   private readonly cabinetBtn: HTMLButtonElement;
+  private readonly cabinetLabelEl: HTMLSpanElement;
+  private readonly langSwitcher: LanguageSwitcher;
   private readonly starCountEl: HTMLSpanElement;
   private readonly seedCountEl: HTMLSpanElement;
   private readonly deedCountEl: HTMLSpanElement;
@@ -95,9 +100,24 @@ export class SparrowJournalHUD {
   private readonly telemetryMetricsEl: HTMLSpanElement;
   private readonly tapperHudEl: HTMLDivElement;
   private readonly tapperBtn: HTMLButtonElement;
+  private readonly tapperTitleEl: HTMLSpanElement;
   private readonly tapperValueEl: HTMLSpanElement;
   private readonly tapperLeaderEl: HTMLDivElement;
   private readonly tapperPopupsEl: HTMLDivElement;
+
+  private lastTelemetry: {
+    speedKmh: number;
+    altitudeM: number;
+    mode: BirdMode;
+    speciesName: string;
+  } = { speedKmh: 0, altitudeM: 12, mode: 'perched', speciesName: '' };
+  private lastTapperOpts: {
+    starsPerTap: number;
+    leaderPower: number;
+    rankTitle: string;
+    combo: number;
+    isFlying: boolean;
+  } = { starsPerTap: 1, leaderPower: 0, rankTitle: '', combo: 0, isFlying: false };
 
   private readonly rowElements = new Map<SparrowDeedId, CachedDeedRow>();
   private readonly completed = new Set<SparrowDeedId>();
@@ -189,8 +209,8 @@ export class SparrowJournalHUD {
     cabSep.setAttribute('aria-hidden', 'true');
     cabSep.textContent = '·';
 
-    const cabLabel = document.createElement('span');
-    cabLabel.textContent = 'Кабинет';
+    this.cabinetLabelEl = document.createElement('span');
+    this.cabinetLabelEl.textContent = t('cabinetLabel');
 
     this.cabinetKeyCapEl = document.createElement('kbd');
     this.cabinetKeyCapEl.className = 'journal-tab-key';
@@ -199,7 +219,7 @@ export class SparrowJournalHUD {
     this.cabinetBtn.appendChild(starGlyph);
     this.cabinetBtn.appendChild(this.starCountEl);
     this.cabinetBtn.appendChild(cabSep);
-    this.cabinetBtn.appendChild(cabLabel);
+    this.cabinetBtn.appendChild(this.cabinetLabelEl);
     this.cabinetBtn.appendChild(this.cabinetKeyCapEl);
 
     let lastCabTouchMs = 0;
@@ -219,8 +239,12 @@ export class SparrowJournalHUD {
       this.onOpenCabinet?.();
     });
 
+    this.langSwitcher = new LanguageSwitcher('hud');
+    this.langSwitcher.root.classList.add('is-hidden');
+
     topBar.appendChild(this.pillBtn);
     topBar.appendChild(this.cabinetBtn);
+    topBar.appendChild(this.langSwitcher.root);
 
     // Expandable Postcard Checklist (one row per deed)
     this.cardEl = document.createElement('div');
@@ -243,12 +267,12 @@ export class SparrowJournalHUD {
 
       const text = document.createElement('span');
       text.className = 'journal-label';
-      text.textContent = deed.label;
+      text.textContent = tDeedLabel(deed.id, deed.label);
 
       li.appendChild(check);
       li.appendChild(text);
       list.appendChild(li);
-      this.rowElements.set(deed.id, { li, check });
+      this.rowElements.set(deed.id, { li, check, labelEl: text });
     }
 
     this.cardEl.appendChild(list);
@@ -300,11 +324,11 @@ export class SparrowJournalHUD {
     this.tapperBtn = document.createElement('button');
     this.tapperBtn.type = 'button';
     this.tapperBtn.className = 'tapper-btn';
-    this.tapperBtn.setAttribute('aria-label', 'Тапнуть в полёте (T или Space)');
+    this.tapperBtn.setAttribute('aria-label', t('tapBtnAria'));
 
-    const tapTitle = document.createElement('span');
-    tapTitle.className = 'tapper-btn-title';
-    tapTitle.textContent = 'ТАП В ПОЛЁТЕ';
+    this.tapperTitleEl = document.createElement('span');
+    this.tapperTitleEl.className = 'tapper-btn-title';
+    this.tapperTitleEl.textContent = t('tapInFlightBtn');
 
     this.tapperValueEl = document.createElement('span');
     this.tapperValueEl.className = 'tapper-btn-value';
@@ -314,7 +338,7 @@ export class SparrowJournalHUD {
     tapKey.className = 'journal-tab-key';
     tapKey.textContent = 'T';
 
-    this.tapperBtn.appendChild(tapTitle);
+    this.tapperBtn.appendChild(this.tapperTitleEl);
     this.tapperBtn.appendChild(this.tapperValueEl);
     this.tapperBtn.appendChild(tapKey);
 
@@ -369,6 +393,25 @@ export class SparrowJournalHUD {
         this.onOpenCabinet?.();
       }
     });
+
+    subscribeLanguage(() => this.refreshLocalization());
+    this.refreshLocalization();
+  }
+
+  private refreshLocalization(): void {
+    this.pillBtn.setAttribute('aria-label', t('deedsToggleAria'));
+    this.cabinetBtn.setAttribute('aria-label', t('cabinetBtnAria'));
+    this.cabinetLabelEl.textContent = t('cabinetLabel');
+    this.tapperBtn.setAttribute('aria-label', t('tapBtnAria'));
+    this.tapperTitleEl.textContent = t('tapInFlightBtn');
+    for (const deed of SPARROW_DEEDS) {
+      const row = this.rowElements.get(deed.id);
+      if (row) {
+        row.labelEl.textContent = tDeedLabel(deed.id, deed.label);
+      }
+    }
+    this.renderFlightTelemetry();
+    this.renderTapperStatus();
   }
 
   public setMobileMode(isMobile: boolean): void {
@@ -376,10 +419,7 @@ export class SparrowJournalHUD {
     this.root.classList.toggle('is-mobile', isMobile);
     this.keyCapEl.style.display = isMobile ? 'none' : '';
     this.cabinetKeyCapEl.style.display = isMobile ? 'none' : '';
-    this.pillBtn.setAttribute(
-      'aria-label',
-      isMobile ? 'Toggle Deeds List' : 'Toggle Deeds List (Key J)'
-    );
+    this.pillBtn.setAttribute('aria-label', t('deedsToggleAria'));
   }
 
   public isMobileMode(): boolean {
@@ -389,6 +429,7 @@ export class SparrowJournalHUD {
   public setCabinetButtonVisible(visible: boolean): void {
     this.cabinetVisible = visible;
     this.cabinetBtn.classList.toggle('is-hidden', !visible);
+    this.langSwitcher.root.classList.toggle('is-hidden', !visible);
     this.root.classList.toggle('is-cabinet-hidden', !visible && !this.visible);
     this.telemetryEl.classList.toggle('is-hidden', !visible);
     this.tapperHudEl.classList.toggle('is-hidden', !visible);
@@ -419,16 +460,39 @@ export class SparrowJournalHUD {
     this.starCountEl.textContent = String(count);
   }
 
+  private renderFlightTelemetry(): void {
+    const { speedKmh, altitudeM, mode, speciesName } = this.lastTelemetry;
+    if (speciesName) {
+      this.telemetrySpeciesEl.textContent = speciesName;
+    }
+    const modeLabel =
+      mode === 'flying'
+        ? t('modeFlying')
+        : mode === 'perched'
+          ? t('modePerched')
+          : t('modeGround');
+    this.telemetryMetricsEl.textContent = `${Math.round(speedKmh)} ${t('unitKmh')} · ${Math.round(altitudeM)} ${t('unitMeters')} · ${modeLabel}`;
+  }
+
   public updateFlightTelemetry(
     speedKmh: number,
     altitudeM: number,
     mode: BirdMode,
-    speciesNameRu: string
+    speciesName: string
   ): void {
-    this.telemetrySpeciesEl.textContent = speciesNameRu;
-    const modeRu =
-      mode === 'flying' ? 'Полёт' : mode === 'perched' ? 'На жёрдочке' : 'На земле';
-    this.telemetryMetricsEl.textContent = `${Math.round(speedKmh)} км/ч · ${Math.round(altitudeM)} м · ${modeRu}`;
+    this.lastTelemetry = { speedKmh, altitudeM, mode, speciesName };
+    this.renderFlightTelemetry();
+  }
+
+  private renderTapperStatus(): void {
+    const opts = this.lastTapperOpts;
+    this.tapperValueEl.textContent = opts.combo > 1
+      ? `+${opts.starsPerTap} ★ · ×${Math.min(2.5, 1 + Math.floor(opts.combo / 5) * 0.25).toFixed(1)}`
+      : `+${opts.starsPerTap} ★`;
+    this.tapperBtn.classList.toggle('is-flying-ready', opts.isFlying);
+    const comboText = opts.combo > 1 ? ` · ${t('comboLabel')} ${opts.combo}` : '';
+    const rankStr = opts.rankTitle || '—';
+    this.tapperLeaderEl.textContent = `${rankStr} · ${t('powerLabel')}: ${opts.leaderPower}${comboText}`;
   }
 
   public updateTapperStatus(opts: {
@@ -438,12 +502,14 @@ export class SparrowJournalHUD {
     combo: number;
     isFlying: boolean;
   }): void {
-    this.tapperValueEl.textContent = opts.combo > 1
-      ? `+${opts.starsPerTap} ★ · ×${Math.min(2.5, 1 + Math.floor(opts.combo / 5) * 0.25).toFixed(1)}`
-      : `+${opts.starsPerTap} ★`;
-    this.tapperBtn.classList.toggle('is-flying-ready', opts.isFlying);
-    const comboText = opts.combo > 1 ? ` · Комбо ${opts.combo}` : '';
-    this.tapperLeaderEl.textContent = `${opts.rankTitleRu} · Сила: ${opts.leaderPower}${comboText}`;
+    this.lastTapperOpts = {
+      starsPerTap: opts.starsPerTap,
+      leaderPower: opts.leaderPower,
+      rankTitle: opts.rankTitleRu,
+      combo: opts.combo,
+      isFlying: opts.isFlying,
+    };
+    this.renderTapperStatus();
   }
 
   public spawnTapPopup(starsGained: number, powerGained: number, skyBonus: boolean): void {
@@ -454,7 +520,7 @@ export class SparrowJournalHUD {
     const pop = document.createElement('div');
     pop.className = skyBonus ? 'tapper-popup is-sky' : 'tapper-popup';
     pop.textContent = skyBonus
-      ? `+${starsGained} ★ · +${powerGained} (небо!)`
+      ? `+${starsGained} ★ · +${powerGained} (${t('skyWord')})`
       : `+${starsGained} ★ · +${powerGained}`;
     this.tapperPopupsEl.appendChild(pop);
 
@@ -536,7 +602,7 @@ export class SparrowJournalHUD {
 
     const title = document.createElement('span');
     title.className = 'journal-toast-label';
-    title.textContent = 'Корона Квартала получена!';
+    title.textContent = t('coronationToast');
 
     toast.appendChild(stamp);
     toast.appendChild(title);
@@ -561,7 +627,7 @@ export class SparrowJournalHUD {
 
     const title = document.createElement('span');
     title.className = 'journal-toast-label';
-    title.textContent = def.label;
+    title.textContent = tDeedLabel(def.id, def.label);
 
     toast.appendChild(stamp);
     toast.appendChild(title);

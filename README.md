@@ -27,8 +27,7 @@
    - **Deploy command:** `npx wrangler deploy`
 4. В настройках созданного Worker откройте **Settings → Variables and Secrets** и добавьте **Secrets**:
    - `BOT_TOKEN` — токен вашего Telegram-бота из `@BotFather`.
-   - `TELEGRAM_WEBHOOK_SECRET` — любая случайная длинная строка для защиты `/telegram-webhook`.
-5. После деплоя откройте в Safari:
-   - `https://<ваш-worker>.workers.dev/setup` — зарегистрирует webhook Telegram и инициализирует таблицы D1.
-   - `https://<ваш-worker>.workers.dev/api/health?checkTelegram=1` — проверит, что игра, D1, KV и бот работают корректно.
+   - `ADMIN_CHAT_ID` *(по желанию)* — ваш личный Telegram ID (криптографически привязывается к подписи webhook и открывает команду `/stats`).
+   *(Отдельный секрет webhook придумывать не нужно и открывать `setWebhook` вручную в браузере тоже не нужно — Worker сам вычисляет HMAC-ключ из `BOT_TOKEN` + `ADMIN_CHAT_ID` и автоматически регистрирует webhook при первом открытии игры, кэшируя статус в KV на 24 часа.)*
+5. Откройте вашу ссылку `https://<ваш-worker>.workers.dev` один раз в Safari — игра загрузится, таблицы D1 создадутся сами, а webhook Telegram привяжется автоматически.
 6. В `@BotFather` выполните `/setmenubutton`, выберите вашего бота и укажите ссылку `https://<ваш-worker>.workers.dev`.

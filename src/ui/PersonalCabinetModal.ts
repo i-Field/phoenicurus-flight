@@ -1,7 +1,6 @@
 import {
   BIRD_SPECIES_CATALOG,
   BIRD_SPECIES_MAP,
-  MAX_TAP_UPGRADE_LEVEL,
   PAINT_PACKS,
   PAINT_SWATCHES,
   PLUMAGE_PRESETS,
@@ -17,7 +16,21 @@ import {
   type PlayerProfileState,
 } from '../game/PlayerProfileStore.ts';
 import type { CloudLeaderboardEntry } from '../game/TelegramBridge.ts';
+import {
+  subscribeLanguage,
+  t,
+  tBirdName,
+  tBirdTagline,
+  tPackName,
+  tPresetName,
+  tRankTitle,
+  tSwatchName,
+  tTrailName,
+  tTrailSub,
+  tZoneLabel,
+} from '../game/I18n.ts';
 import { createBirdIllustrationSVG } from './BirdIllustrationSVG.ts';
+import { LanguageSwitcher } from './LanguageSwitcher.ts';
 
 type CabinetTab = 'birds' | 'paint' | 'trails' | 'leaders' | 'profile';
 
@@ -44,6 +57,8 @@ export class PersonalCabinetModal {
   private readonly headerNameEl: HTMLDivElement;
   private readonly headerSpeciesEl: HTMLDivElement;
   private readonly starBalanceEl: HTMLSpanElement;
+  private readonly closeBtn: HTMLButtonElement;
+  private readonly langSwitcher: LanguageSwitcher;
   private readonly tabButtons = new Map<CabinetTab, HTMLButtonElement>();
   private readonly bodyEl: HTMLDivElement;
 
@@ -68,7 +83,7 @@ export class PersonalCabinetModal {
     this.overlay.className = 'cabinet-overlay is-hidden';
     this.overlay.setAttribute('role', 'dialog');
     this.overlay.setAttribute('aria-modal', 'true');
-    this.overlay.setAttribute('aria-label', 'Личный кабинет пилота');
+    this.overlay.setAttribute('aria-label', t('cabinetModalAria'));
     this.overlay.setAttribute('aria-hidden', 'true');
 
     this.modal = document.createElement('div');
@@ -122,15 +137,18 @@ export class PersonalCabinetModal {
     starBox.appendChild(starGlyph);
     starBox.appendChild(this.starBalanceEl);
 
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'cabinet-close-btn';
-    closeBtn.setAttribute('aria-label', 'Закрыть личный кабинет');
-    closeBtn.textContent = '✕';
-    closeBtn.addEventListener('click', () => this.close());
+    this.closeBtn = document.createElement('button');
+    this.closeBtn.type = 'button';
+    this.closeBtn.className = 'cabinet-close-btn';
+    this.closeBtn.setAttribute('aria-label', t('cabinetCloseAria'));
+    this.closeBtn.textContent = '✕';
+    this.closeBtn.addEventListener('click', () => this.close());
 
+    this.langSwitcher = new LanguageSwitcher('cabinet');
+
+    rightControls.appendChild(this.langSwitcher.root);
     rightControls.appendChild(starBox);
-    rightControls.appendChild(closeBtn);
+    rightControls.appendChild(this.closeBtn);
 
     header.appendChild(identityWrap);
     header.appendChild(rightControls);
@@ -139,21 +157,21 @@ export class PersonalCabinetModal {
     const nav = document.createElement('div');
     nav.className = 'cabinet-tabs';
     const tabs: Array<{ id: CabinetTab; label: string }> = [
-      { id: 'birds', label: `Птицы (${BIRD_SPECIES_CATALOG.length})` },
-      { id: 'paint', label: 'Раскраска' },
-      { id: 'trails', label: 'Шлейф и корона' },
-      { id: 'leaders', label: 'Тапы и лидеры' },
-      { id: 'profile', label: 'Профиль' },
+      { id: 'birds', label: `${t('tabBirds')} (${BIRD_SPECIES_CATALOG.length})` },
+      { id: 'paint', label: t('tabPaint') },
+      { id: 'trails', label: t('tabTrails') },
+      { id: 'leaders', label: t('tabLeaders') },
+      { id: 'profile', label: t('tabProfile') },
     ];
-    for (const t of tabs) {
+    for (const tabItem of tabs) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'cabinet-tab-btn';
-      btn.textContent = t.label;
+      btn.textContent = tabItem.label;
       btn.addEventListener('click', () => {
-        this.activeTab = t.id;
+        this.activeTab = tabItem.id;
         this.resetConfirmArmed = false;
-        if (t.id === 'leaders' && this.onRequestCloudLeaders) {
+        if (tabItem.id === 'leaders' && this.onRequestCloudLeaders) {
           void this.onRequestCloudLeaders().then((rows) => {
             if (rows && this.isOpen && this.activeTab === 'leaders') {
               this.cloudLeaders = rows;
@@ -164,7 +182,7 @@ export class PersonalCabinetModal {
         this.render();
       });
       nav.appendChild(btn);
-      this.tabButtons.set(t.id, btn);
+      this.tabButtons.set(tabItem.id, btn);
     }
 
     // Body
@@ -187,6 +205,12 @@ export class PersonalCabinetModal {
     });
 
     this.store.subscribe(() => {
+      if (this.isOpen) {
+        this.render();
+      }
+    });
+
+    subscribeLanguage(() => {
       if (this.isOpen) {
         this.render();
       }
@@ -246,8 +270,11 @@ export class PersonalCabinetModal {
     const state = this.store.getState();
     const speciesDef = BIRD_SPECIES_MAP.get(state.selectedSpecies) ?? BIRD_SPECIES_CATALOG[0];
 
+    const speciesName = tBirdName(speciesDef.id, speciesDef.nameRu);
+    this.overlay.setAttribute('aria-label', t('cabinetModalAria'));
+    this.closeBtn.setAttribute('aria-label', t('cabinetCloseAria'));
     this.headerNameEl.textContent = state.playerName;
-    this.headerSpeciesEl.textContent = `${speciesDef.nameRu} · Открыто видов: ${state.unlockedSpecies.length}/${BIRD_SPECIES_CATALOG.length}`;
+    this.headerSpeciesEl.textContent = `${speciesName} · ${t('unlockedSpeciesCount')}: ${state.unlockedSpecies.length}/${BIRD_SPECIES_CATALOG.length}`;
     this.starBalanceEl.textContent = String(state.stars);
 
     const avatarSvg = createBirdIllustrationSVG({
@@ -259,7 +286,15 @@ export class PersonalCabinetModal {
     });
     this.headerAvatarHost.replaceChildren(avatarSvg);
 
+    const tabLabelMap: Record<CabinetTab, string> = {
+      birds: `${t('tabBirds')} (${BIRD_SPECIES_CATALOG.length})`,
+      paint: t('tabPaint'),
+      trails: t('tabTrails'),
+      leaders: t('tabLeaders'),
+      profile: t('tabProfile'),
+    };
     for (const [id, btn] of this.tabButtons.entries()) {
+      btn.textContent = tabLabelMap[id];
       btn.classList.toggle('is-active', id === this.activeTab);
     }
 
@@ -288,8 +323,7 @@ export class PersonalCabinetModal {
   private renderBirdsTab(state: PlayerProfileState): void {
     const intro = document.createElement('div');
     intro.className = 'cabinet-section-hint';
-    intro.textContent =
-      'Выберите птицу для полёта. Название указано под каждой птицей; чем дороже птица, тем дороже каждый тап в полёте!';
+    intro.textContent = t('birdsHint');
     this.bodyEl.appendChild(intro);
 
     const grid = document.createElement('div');
@@ -298,6 +332,7 @@ export class PersonalCabinetModal {
     for (const bird of BIRD_SPECIES_CATALOG) {
       const unlocked = state.unlockedSpecies.includes(bird.id);
       const selected = state.selectedSpecies === bird.id;
+      const birdDisplayName = tBirdName(bird.id, bird.nameRu);
 
       const card = document.createElement('div');
       card.className = 'cabinet-bird-card';
@@ -318,7 +353,7 @@ export class PersonalCabinetModal {
       // Bird Name explicitly placed directly underneath the bird illustration
       const nameEl = document.createElement('div');
       nameEl.className = 'cabinet-bird-name';
-      nameEl.textContent = bird.nameRu;
+      nameEl.textContent = birdDisplayName;
 
       const latinSub = document.createElement('div');
       latinSub.className = 'cabinet-bird-subname';
@@ -326,11 +361,11 @@ export class PersonalCabinetModal {
 
       const descEl = document.createElement('div');
       descEl.className = 'cabinet-bird-desc';
-      descEl.textContent = bird.taglineRu;
+      descEl.textContent = tBirdTagline(bird.id, bird.taglineRu);
 
       const tapYieldEl = document.createElement('div');
       tapYieldEl.className = 'cabinet-bird-tap-meta';
-      tapYieldEl.textContent = `+${bird.tapStars} ★ / тап · +${bird.tapPower} силы`;
+      tapYieldEl.textContent = `+${bird.tapStars} ★ / ${t('tapWord')} · +${bird.tapPower} ${t('powerSuffix')}`;
 
       const actionBtn = document.createElement('button');
       actionBtn.type = 'button';
@@ -338,11 +373,11 @@ export class PersonalCabinetModal {
 
       if (selected) {
         actionBtn.classList.add('is-equipped');
-        actionBtn.textContent = 'Выбрано';
+        actionBtn.textContent = t('selectedBtn');
         actionBtn.disabled = true;
       } else if (unlocked) {
         actionBtn.classList.add('is-ready');
-        actionBtn.textContent = 'Выбрать птицу';
+        actionBtn.textContent = t('chooseBirdBtn');
         actionBtn.addEventListener('click', () => {
           this.store.unlockOrSelectSpecies(bird.id);
           this.onPurchaseSuccess?.();
@@ -350,12 +385,12 @@ export class PersonalCabinetModal {
       } else {
         const canAfford = state.stars >= bird.priceStars;
         actionBtn.classList.add(canAfford ? 'is-buy' : 'is-cant-afford');
-        actionBtn.textContent = `Открыть · ${bird.priceStars} ★`;
+        actionBtn.textContent = `${t('unlockBtn')} · ${bird.priceStars} ★`;
         actionBtn.disabled = !canAfford;
         actionBtn.addEventListener('click', () => {
           if (this.store.unlockOrSelectSpecies(bird.id)) {
             this.onPurchaseSuccess?.();
-            this.flashFeedback(`Открыта новая птица: ${bird.nameRu}!`);
+            this.flashFeedback(`${t('unlockedBirdToast')}: ${birdDisplayName}!`);
           }
         });
       }
@@ -396,7 +431,7 @@ export class PersonalCabinetModal {
 
     const previewTitle = document.createElement('div');
     previewTitle.className = 'cabinet-bird-name';
-    previewTitle.textContent = speciesDef.nameRu;
+    previewTitle.textContent = tBirdName(speciesDef.id, speciesDef.nameRu);
     previewCard.appendChild(previewTitle);
 
     const iridBtn = document.createElement('button');
@@ -405,13 +440,13 @@ export class PersonalCabinetModal {
     if (!state.unlockedIridescence) {
       const canBuy = state.stars >= PlayerProfileStore.IRIDESCENCE_PRICE;
       iridBtn.classList.add(canBuy ? 'is-buy' : 'is-cant-afford');
-      iridBtn.textContent = `Перламутровый блеск · ${PlayerProfileStore.IRIDESCENCE_PRICE} ★`;
+      iridBtn.textContent = `${t('iridescenceBuy')} · ${PlayerProfileStore.IRIDESCENCE_PRICE} ★`;
       iridBtn.disabled = !canBuy;
     } else {
       iridBtn.classList.add(state.iridescenceEnabled ? 'is-equipped' : 'is-ready');
       iridBtn.textContent = state.iridescenceEnabled
-        ? 'Перламутр: ВКЛ'
-        : 'Перламутр: ВЫКЛ';
+        ? t('iridescenceOn')
+        : t('iridescenceOff');
     }
     iridBtn.addEventListener('click', () => {
       if (this.store.unlockOrToggleIridescence()) {
@@ -422,7 +457,7 @@ export class PersonalCabinetModal {
     const resetPaintBtn = document.createElement('button');
     resetPaintBtn.type = 'button';
     resetPaintBtn.className = 'cabinet-secondary-btn';
-    resetPaintBtn.textContent = 'Сбросить в природный окрас';
+    resetPaintBtn.textContent = t('resetNaturalBtn');
     resetPaintBtn.addEventListener('click', () => {
       this.store.clearCustomPlumage();
       this.onPurchaseSuccess?.();
@@ -439,7 +474,7 @@ export class PersonalCabinetModal {
     // 1. Designer Presets
     const presetHeading = document.createElement('div');
     presetHeading.className = 'cabinet-sub-heading';
-    presetHeading.textContent = 'Готовые раскраски оперения';
+    presetHeading.textContent = t('presetsHeading');
     studioCol.appendChild(presetHeading);
 
     const presetsGrid = document.createElement('div');
@@ -472,14 +507,14 @@ export class PersonalCabinetModal {
 
       const name = document.createElement('div');
       name.className = 'cabinet-preset-name';
-      name.textContent = preset.nameRu;
+      name.textContent = tPresetName(preset.id, preset.nameRu);
 
       const price = document.createElement('div');
       price.className = 'cabinet-preset-price';
       price.textContent = selected
-        ? 'Активно'
+        ? t('activeLabel')
         : unlocked
-          ? 'Выбрать'
+          ? t('chooseShort')
           : `${preset.priceStars} ★`;
 
       card.appendChild(dots);
@@ -499,7 +534,7 @@ export class PersonalCabinetModal {
     // 2. Zone-by-Zone Painter
     const zoneHeading = document.createElement('div');
     zoneHeading.className = 'cabinet-sub-heading';
-    zoneHeading.textContent = 'Покраска отдельных зон птицы';
+    zoneHeading.textContent = t('zonePaintHeading');
     studioCol.appendChild(zoneHeading);
 
     const zoneTabs = document.createElement('div');
@@ -509,7 +544,7 @@ export class PersonalCabinetModal {
       zBtn.type = 'button';
       zBtn.className = 'cabinet-zone-btn';
       if (z.id === this.activeZone) zBtn.classList.add('is-active');
-      zBtn.textContent = z.labelRu;
+      zBtn.textContent = tZoneLabel(z.id, z.labelRu);
       zBtn.addEventListener('click', () => {
         this.activeZone = z.id;
         this.render();
@@ -521,6 +556,7 @@ export class PersonalCabinetModal {
     // Paint Packs + Swatches
     for (const pack of PAINT_PACKS) {
       const packUnlocked = state.unlockedPaintPacks.includes(pack.id);
+      const packName = tPackName(pack.id, pack.nameRu);
       const packBlock = document.createElement('div');
       packBlock.className = 'cabinet-pack-row';
 
@@ -528,7 +564,7 @@ export class PersonalCabinetModal {
       packTop.className = 'cabinet-pack-top';
       const packTitle = document.createElement('span');
       packTitle.className = 'cabinet-pack-title';
-      packTitle.textContent = pack.nameRu;
+      packTitle.textContent = packName;
       packTop.appendChild(packTitle);
 
       if (!packUnlocked) {
@@ -537,11 +573,11 @@ export class PersonalCabinetModal {
         buyPackBtn.className = 'cabinet-mini-buy-btn';
         const canAfford = state.stars >= pack.priceStars;
         buyPackBtn.disabled = !canAfford;
-        buyPackBtn.textContent = `Открыть набор · ${pack.priceStars} ★`;
+        buyPackBtn.textContent = `${t('unlockPackBtn')} · ${pack.priceStars} ★`;
         buyPackBtn.addEventListener('click', () => {
           if (this.store.unlockPaintPack(pack.id)) {
             this.onPurchaseSuccess?.();
-            this.flashFeedback(`Открыта палитра «${pack.nameRu}»!`);
+            this.flashFeedback(`${t('unlockedPackToast')}: ${packName}!`);
           }
         });
         packTop.appendChild(buyPackBtn);
@@ -555,14 +591,15 @@ export class PersonalCabinetModal {
         (speciesDef.palette[this.activeZone] as number);
 
       for (const sw of PAINT_SWATCHES.filter((s) => s.packId === pack.id)) {
+        const swLabel = tSwatchName(sw.id, sw.nameRu);
         const swBtn = document.createElement('button');
         swBtn.type = 'button';
         swBtn.className = 'cabinet-swatch-btn';
         if (!packUnlocked) swBtn.classList.add('is-locked');
         if (currentZoneHex === sw.hex) swBtn.classList.add('is-selected');
         swBtn.disabled = !packUnlocked;
-        swBtn.title = sw.nameRu;
-        swBtn.setAttribute('aria-label', `${sw.nameRu}`);
+        swBtn.title = swLabel;
+        swBtn.setAttribute('aria-label', swLabel);
 
         const circle = document.createElement('span');
         circle.className = 'cabinet-swatch-circle';
@@ -570,7 +607,7 @@ export class PersonalCabinetModal {
 
         const label = document.createElement('span');
         label.className = 'cabinet-swatch-label';
-        label.textContent = sw.nameRu;
+        label.textContent = swLabel;
 
         swBtn.appendChild(circle);
         swBtn.appendChild(label);
@@ -593,8 +630,7 @@ export class PersonalCabinetModal {
   private renderTrailsTab(state: PlayerProfileState): void {
     const hint = document.createElement('div');
     hint.className = 'cabinet-section-hint';
-    hint.textContent =
-      'Шлейфы крыльев появляются во время скоростного полёта и пикирования, а королевская корона украшает любую выбранную птицу.';
+    hint.textContent = t('trailsHint');
     this.bodyEl.appendChild(hint);
 
     const grid = document.createElement('div');
@@ -603,6 +639,7 @@ export class PersonalCabinetModal {
     for (const trail of WING_TRAIL_CATALOG) {
       const unlocked = state.unlockedTrails.includes(trail.id);
       const selected = state.selectedTrail === trail.id;
+      const trailDisplay = tTrailName(trail.id, trail.nameRu);
 
       const card = document.createElement('div');
       card.className = 'cabinet-trail-card';
@@ -614,22 +651,22 @@ export class PersonalCabinetModal {
 
       const name = document.createElement('div');
       name.className = 'cabinet-bird-name';
-      name.textContent = trail.nameRu;
+      name.textContent = trailDisplay;
 
       const sub = document.createElement('div');
       sub.className = 'cabinet-bird-desc';
-      sub.textContent = trail.subtitleRu;
+      sub.textContent = tTrailSub(trail.id, trail.subtitleRu);
 
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'cabinet-action-btn';
       if (selected) {
         btn.classList.add('is-equipped');
-        btn.textContent = 'Активен';
+        btn.textContent = t('activeTrail');
         btn.disabled = true;
       } else if (unlocked) {
         btn.classList.add('is-ready');
-        btn.textContent = 'Надеть шлейф';
+        btn.textContent = t('equipTrail');
         btn.addEventListener('click', () => {
           this.store.unlockOrSelectTrail(trail.id as WingTrailId);
           this.onPurchaseSuccess?.();
@@ -637,12 +674,12 @@ export class PersonalCabinetModal {
       } else {
         const canBuy = state.stars >= trail.priceStars;
         btn.classList.add(canBuy ? 'is-buy' : 'is-cant-afford');
-        btn.textContent = `Открыть · ${trail.priceStars} ★`;
+        btn.textContent = `${t('unlockBtn')} · ${trail.priceStars} ★`;
         btn.disabled = !canBuy;
         btn.addEventListener('click', () => {
           if (this.store.unlockOrSelectTrail(trail.id as WingTrailId)) {
             this.onPurchaseSuccess?.();
-            this.flashFeedback(`Активирован шлейф: ${trail.nameRu}!`);
+            this.flashFeedback(`${t('activatedTrailToast')}: ${trailDisplay}!`);
           }
         });
       }
@@ -665,13 +702,13 @@ export class PersonalCabinetModal {
 
     const crownName = document.createElement('div');
     crownName.className = 'cabinet-bird-name';
-    crownName.textContent = 'Корона Квартала';
+    crownName.textContent = t('crownTitle');
 
     const crownSub = document.createElement('div');
     crownSub.className = 'cabinet-bird-desc';
     crownSub.textContent = state.crownUnlocked
-      ? 'Королевский венец подходит для любой вашей птицы'
-      : 'Откройте сразу за звёзды ★ или выполните все 12 дел в городе';
+      ? t('crownDescUnlocked')
+      : t('crownDescLocked');
 
     const crownBtn = document.createElement('button');
     crownBtn.type = 'button';
@@ -679,11 +716,11 @@ export class PersonalCabinetModal {
     if (!state.crownUnlocked) {
       const canBuy = state.stars >= PlayerProfileStore.EARLY_CROWN_PRICE;
       crownBtn.classList.add(canBuy ? 'is-buy' : 'is-cant-afford');
-      crownBtn.textContent = `Открыть досрочно · ${PlayerProfileStore.EARLY_CROWN_PRICE} ★`;
+      crownBtn.textContent = `${t('unlockEarlyCrown')} · ${PlayerProfileStore.EARLY_CROWN_PRICE} ★`;
       crownBtn.disabled = !canBuy;
     } else {
       crownBtn.classList.add(state.crownEquipped ? 'is-equipped' : 'is-ready');
-      crownBtn.textContent = state.crownEquipped ? 'Снять корону' : 'Надеть корону';
+      crownBtn.textContent = state.crownEquipped ? t('removeCrown') : t('wearCrown');
     }
     crownBtn.addEventListener('click', () => {
       if (this.store.unlockOrToggleCrown()) {
@@ -704,6 +741,10 @@ export class PersonalCabinetModal {
     const rankInfo = getLeaderRankInfo(state.stats.leaderPower);
     const tapInfo = this.store.getCurrentTapBreakdown();
     const speciesDef = BIRD_SPECIES_MAP.get(state.selectedSpecies) ?? BIRD_SPECIES_CATALOG[0];
+    const currentRankTitle = tRankTitle(rankInfo.current.id, rankInfo.current.titleRu);
+    const nextRankTitle = rankInfo.next
+      ? tRankTitle(rankInfo.next.id, rankInfo.next.titleRu)
+      : '';
 
     const grid = document.createElement('div');
     grid.className = 'cabinet-profile-grid';
@@ -714,13 +755,13 @@ export class PersonalCabinetModal {
 
     const rankHead = document.createElement('div');
     rankHead.className = 'cabinet-sub-heading';
-    rankHead.textContent = `Ранг лидера: ${rankInfo.current.titleRu}`;
+    rankHead.textContent = `${t('leaderRankLabel')}: ${currentRankTitle}`;
 
     const rankMeta = document.createElement('div');
     rankMeta.className = 'cabinet-leader-power-row';
     rankMeta.textContent = rankInfo.next
-      ? `Сила: ${state.stats.leaderPower} · До «${rankInfo.next.titleRu}»: ${rankInfo.next.minPower - state.stats.leaderPower}`
-      : `Сила: ${state.stats.leaderPower} · Максимальный ранг!`;
+      ? `${t('powerLabel')}: ${state.stats.leaderPower} · ${t('untilRank')} «${nextRankTitle}»: ${rankInfo.next.minPower - state.stats.leaderPower}`
+      : `${t('powerLabel')}: ${state.stats.leaderPower} · ${t('maxRankReached')}`;
 
     const progressTrack = document.createElement('div');
     progressTrack.className = 'cabinet-progress-track';
@@ -733,11 +774,11 @@ export class PersonalCabinetModal {
     const tapStats = document.createElement('div');
     tapStats.className = 'cabinet-stats-list';
     const tapRows: Array<[string, string]> = [
-      ['Текущая птица', speciesDef.nameRu],
-      ['Доход за тап в небе', `+${tapInfo.effectiveStarsPerTap} ★ (до ×2.5 в комбо)`],
-      ['Прирост силы за тап', `+${tapInfo.effectivePowerPerTap}`],
-      ['Всего тапов / взмахов', `${state.stats.totalTaps}`],
-      ['Лучшее комбо полёта', `×${state.stats.bestCombo}`],
+      [t('currentBirdLabel'), tBirdName(speciesDef.id, speciesDef.nameRu)],
+      [t('skyTapIncomeLabel'), `+${tapInfo.effectiveStarsPerTap} ★ (${t('comboUpTo')})`],
+      [t('powerPerTapLabel'), `+${tapInfo.effectivePowerPerTap}`],
+      [t('totalTapsLabel'), `${state.stats.totalTaps}`],
+      [t('bestComboLabel'), `×${state.stats.bestCombo}`],
     ];
     for (const [label, val] of tapRows) {
       const row = document.createElement('div');
@@ -757,24 +798,23 @@ export class PersonalCabinetModal {
     if (tapInfo.nextUpgradeCost === null) {
       upgradeBtn.classList.add('is-equipped');
       upgradeBtn.disabled = true;
-      upgradeBtn.textContent = `Сила крыльев: Ур. ${MAX_TAP_UPGRADE_LEVEL} (Максимум)`;
+      upgradeBtn.textContent = t('wingPowerMax');
     } else {
       const canBuy = state.stars >= tapInfo.nextUpgradeCost;
       upgradeBtn.classList.add(canBuy ? 'is-buy' : 'is-cant-afford');
       upgradeBtn.disabled = !canBuy;
-      upgradeBtn.textContent = `Усилить тап (Ур. ${tapInfo.upgradeLevel} → ${tapInfo.upgradeLevel + 1}) · ${tapInfo.nextUpgradeCost} ★`;
+      upgradeBtn.textContent = `${t('upgradeTapBtn')} (${t('lvShort')} ${tapInfo.upgradeLevel} → ${tapInfo.upgradeLevel + 1}) · ${tapInfo.nextUpgradeCost} ★`;
       upgradeBtn.addEventListener('click', () => {
         if (this.store.upgradeTapPower()) {
           this.onPurchaseSuccess?.();
-          this.flashFeedback(`Уровень тапа повышен до ${this.store.getState().tapUpgradeLevel}!`);
+          this.flashFeedback(`${t('tapUpgradedToast')} ${this.store.getState().tapUpgradeLevel}!`);
         }
       });
     }
 
     const tapHint = document.createElement('div');
     tapHint.className = 'cabinet-earn-guide';
-    tapHint.textContent =
-      'Как работает тапалка: во время полёта каждый взмах (Space), тап по экрану или кнопка «Тап в полёте» (T) даёт звёзды ★ и качает Силу лидера. Чем дороже ваша птица, тем дороже каждый тап!';
+    tapHint.textContent = t('tapGuideText');
 
     rankCard.appendChild(rankHead);
     rankCard.appendChild(rankMeta);
@@ -790,8 +830,8 @@ export class PersonalCabinetModal {
     const boardHead = document.createElement('div');
     boardHead.className = 'cabinet-sub-heading';
     boardHead.textContent = this.cloudLeaders
-      ? 'Рейтинг лидеров (Cloudflare + квартал)'
-      : 'Таблица лидеров квартала';
+      ? t('leaderboardCloudTitle')
+      : t('leaderboardLocalTitle');
     boardCard.appendChild(boardHead);
 
     type LeaderBoardRow = {
@@ -822,7 +862,7 @@ export class PersonalCabinetModal {
       }
     }
     merged.push({
-      name: `${state.playerName} (Вы)`,
+      name: `${state.playerName} ${t('youMarker')}`,
       species: state.selectedSpecies,
       power: state.stats.leaderPower,
       taps: state.stats.totalTaps,
@@ -850,7 +890,8 @@ export class PersonalCabinetModal {
       title.textContent = entry.name;
       const sub = document.createElement('div');
       sub.className = 'cabinet-leader-sub';
-      sub.textContent = `${sp?.nameRu ?? 'Птица'} · ${entry.taps} тапов`;
+      const birdName = sp ? tBirdName(sp.id, sp.nameRu) : t('birdFallback');
+      sub.textContent = `${birdName} · ${entry.taps} ${t('tapsPlural')}`;
       info.appendChild(title);
       info.appendChild(sub);
 
@@ -880,7 +921,7 @@ export class PersonalCabinetModal {
 
     const nameTitle = document.createElement('div');
     nameTitle.className = 'cabinet-sub-heading';
-    nameTitle.textContent = 'Имя пилота и ежедневный бонус';
+    nameTitle.textContent = t('pilotNameAndBonus');
 
     const nameRow = document.createElement('div');
     nameRow.className = 'cabinet-name-form';
@@ -890,21 +931,21 @@ export class PersonalCabinetModal {
     nameInput.maxLength = 24;
     nameInput.value = state.playerName;
     nameInput.className = 'cabinet-text-input';
-    nameInput.setAttribute('aria-label', 'Имя пилота');
+    nameInput.setAttribute('aria-label', t('pilotNameAria'));
 
     const saveNameBtn = document.createElement('button');
     saveNameBtn.type = 'button';
     saveNameBtn.className = 'cabinet-action-btn is-ready';
-    saveNameBtn.textContent = 'Сохранить';
+    saveNameBtn.textContent = t('saveBtn');
     saveNameBtn.addEventListener('click', () => {
       this.store.setPlayerName(nameInput.value);
-      this.flashFeedback('Имя пилота сохранено!');
+      this.flashFeedback(t('nameSavedToast'));
     });
     nameInput.addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.code === 'Enter') {
         this.store.setPlayerName(nameInput.value);
-        this.flashFeedback('Имя пилота сохранено!');
+        this.flashFeedback(t('nameSavedToast'));
       }
     });
 
@@ -917,23 +958,22 @@ export class PersonalCabinetModal {
     const canClaim = this.store.canClaimDailyBonus();
     if (canClaim) {
       dailyBtn.classList.add('is-buy');
-      dailyBtn.textContent = `Получить ежедневный подарок (+${PlayerProfileStore.DAILY_BONUS_STARS} ★)`;
+      dailyBtn.textContent = `${t('claimDailyBtn')} (+${PlayerProfileStore.DAILY_BONUS_STARS} ★)`;
       dailyBtn.addEventListener('click', () => {
         if (this.store.claimDailyBonus()) {
           this.onPurchaseSuccess?.();
-          this.flashFeedback(`Начислено +${PlayerProfileStore.DAILY_BONUS_STARS} ★!`);
+          this.flashFeedback(`${t('claimedDailyToast')} +${PlayerProfileStore.DAILY_BONUS_STARS} ★!`);
         }
       });
     } else {
       dailyBtn.classList.add('is-equipped');
       dailyBtn.disabled = true;
-      dailyBtn.textContent = 'Сегодняшний бонус уже получен ✓';
+      dailyBtn.textContent = t('dailyAlreadyClaimed');
     }
 
     const earnGuide = document.createElement('div');
     earnGuide.className = 'cabinet-earn-guide';
-    earnGuide.textContent =
-      'Как зарабатывать звёзды ★: собирайте зёрнышки (+2 ★), выполняйте дела в городе (+25 ★), вылетайте из мастерской (+20 ★), пролетайте каждые 150 м (+5 ★).';
+    earnGuide.textContent = t('earnGuide');
 
     idCard.appendChild(nameTitle);
     idCard.appendChild(nameRow);
@@ -946,19 +986,19 @@ export class PersonalCabinetModal {
 
     const statsTitle = document.createElement('div');
     statsTitle.className = 'cabinet-sub-heading';
-    statsTitle.textContent = 'Бортовой журнал полётов';
+    statsTitle.textContent = t('flightLogHeading');
     statsCard.appendChild(statsTitle);
 
     const statRows: Array<[string, string]> = [
-      ['Всего заработано звёзд', `${state.totalStarsEarned} ★`],
-      ['Потрачено в кабинете', `${state.totalStarsSpent} ★`],
-      ['Открыто видов птиц', `${state.unlockedSpecies.length} / ${BIRD_SPECIES_CATALOG.length}`],
-      ['Дистанция в небе', `${Math.round(state.stats.flightMeters)} м`],
-      ['Время в полёте', `${Math.round(state.stats.flightSeconds)} сек`],
-      ['Макс. скорость пикирования', `${Math.round(state.stats.maxSpeedKmh)} км/ч`],
-      ['Макс. высота над землёй', `${Math.round(state.stats.maxAltitudeM)} м`],
-      ['Собрано зёрнышек', `${state.stats.seedsEaten}`],
-      ['Выполнено городских дел', `${state.stats.deedsCompleted}`],
+      [t('statTotalEarned'), `${state.totalStarsEarned} ★`],
+      [t('statTotalSpent'), `${state.totalStarsSpent} ★`],
+      [t('statUnlockedBirds'), `${state.unlockedSpecies.length} / ${BIRD_SPECIES_CATALOG.length}`],
+      [t('statDistance'), `${Math.round(state.stats.flightMeters)} ${t('unitMeters')}`],
+      [t('statFlightTime'), `${Math.round(state.stats.flightSeconds)} ${t('unitSeconds')}`],
+      [t('statMaxSpeed'), `${Math.round(state.stats.maxSpeedKmh)} ${t('unitKmh')}`],
+      [t('statMaxAlt'), `${Math.round(state.stats.maxAltitudeM)} ${t('unitMeters')}`],
+      [t('statSeeds'), `${state.stats.seedsEaten}`],
+      [t('statDeeds'), `${state.stats.deedsCompleted}`],
     ];
 
     const statsList = document.createElement('div');
@@ -980,8 +1020,8 @@ export class PersonalCabinetModal {
     resetBtn.type = 'button';
     resetBtn.className = 'cabinet-danger-btn';
     resetBtn.textContent = this.resetConfirmArmed
-      ? 'Нажмите ещё раз для сброса профиля'
-      : 'Сбросить прогресс кабинета';
+      ? t('resetConfirmArm')
+      : t('resetProfileBtn');
     resetBtn.addEventListener('click', () => {
       if (!this.resetConfirmArmed) {
         this.resetConfirmArmed = true;
@@ -992,7 +1032,7 @@ export class PersonalCabinetModal {
       this.store.resetProfile();
       this.onProfileReset?.();
       this.onPurchaseSuccess?.();
-      this.flashFeedback('Профиль сброшен к стартовой горихвостке.');
+      this.flashFeedback(t('resetProfileToast'));
     });
     statsCard.appendChild(resetBtn);
 

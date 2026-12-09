@@ -11,6 +11,7 @@ import {
   type CustomPlumageColors,
   type WingTrailId,
 } from './BirdCatalog.ts';
+import { t, tRankTitle } from './I18n.ts';
 
 export type PaintableZone =
   | 'crown'
@@ -406,7 +407,7 @@ export class PlayerProfileStore {
     const today = todayKey();
     if (this.state.dailyBonusLastDate === today) return false;
     this.state.dailyBonusLastDate = today;
-    this.addStars(PlayerProfileStore.DAILY_BONUS_STARS, 'Ежедневный подарок');
+    this.addStars(PlayerProfileStore.DAILY_BONUS_STARS, t('reasonDaily'));
     return true;
   }
 
@@ -623,13 +624,14 @@ export class PlayerProfileStore {
     this.state.totalStarsEarned += starsGained;
 
     const nextRank = getLeaderRankInfo(this.state.stats.leaderPower).current;
-    const rankUp = nextRank.id !== prevRank ? nextRank.titleRu : null;
+    const rankUp =
+      nextRank.id !== prevRank ? tRankTitle(nextRank.id, nextRank.titleRu) : null;
 
     this.emit(false);
 
     if (rankUp) {
       for (const cb of this.starToastListeners) {
-        cb(15, `Новый ранг: ${rankUp}!`);
+        cb(15, `${t('rankUpPrefix')}: ${rankUp}!`);
       }
       this.state.stars += 15;
       this.state.totalStarsEarned += 15;
@@ -649,13 +651,13 @@ export class PlayerProfileStore {
   public recordSeedEaten(): void {
     this.state.stats.seedsEaten += 1;
     this.state.stats.leaderPower += 8;
-    this.addStars(2, 'Зёрнышко', true);
+    this.addStars(2, t('reasonSeed'), true);
   }
 
   public recordDeedCompleted(): void {
     this.state.stats.deedsCompleted += 1;
     this.state.stats.leaderPower += 120;
-    this.addStars(25, 'Дело выполнено!');
+    this.addStars(25, t('reasonDeed'));
   }
 
   public recordFlightSample(
@@ -672,7 +674,7 @@ export class PlayerProfileStore {
       if (bucket > this.flightMeterMilestoneBucket) {
         this.flightMeterMilestoneBucket = bucket;
         this.state.stats.leaderPower += 35;
-        this.addStars(5, 'Дистанция полёта (+150 м)');
+        this.addStars(5, t('reasonDistance'));
       }
     }
     if (flightDt > 0) {

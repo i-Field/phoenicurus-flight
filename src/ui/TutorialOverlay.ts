@@ -1,3 +1,5 @@
+import { getLanguage, subscribeLanguage, t } from '../game/I18n.ts';
+
 export type TutorialPromptKey =
   | 'WASD'
   | 'Q'
@@ -48,19 +50,19 @@ function resolveMobileChips(prompt: TutorialPromptKey): MobileChipSpec[] | null 
   switch (prompt) {
     case 'WASD':
       return [
-        { gesture: 'DRAG', hint: 'Move', codes: ['TouchMove'] },
-        { gesture: 'TAP', hint: 'Hop', codes: ['TouchTap'] },
+        { gesture: t('tutDrag'), hint: t('tutMove'), codes: ['TouchMove'] },
+        { gesture: t('tutTap'), hint: t('tutHop'), codes: ['TouchTap'] },
       ];
     case 'MOBILE_DOOR':
-      return [{ gesture: 'DRAG', hint: 'To Cage Door', codes: ['TouchMove'] }];
+      return [{ gesture: t('tutDrag'), hint: t('tutToDoor'), codes: ['TouchMove'] }];
     case 'SPACE':
       return [
-        { gesture: 'DOUBLE-TAP', hint: 'Fly', codes: ['TouchTap'] },
-        { gesture: 'DRAG', hint: 'Steer', codes: ['TouchMove'] },
+        { gesture: t('tutDoubleTap'), hint: t('tutFly'), codes: ['TouchTap'] },
+        { gesture: t('tutDrag'), hint: t('tutSteer'), codes: ['TouchMove'] },
       ];
     case 'MOBILE_WINDOW':
     case 'CLICK':
-      return [{ gesture: 'FLY', hint: 'To Window', codes: ['TouchTap', 'TouchMove'] }];
+      return [{ gesture: t('tutFlyBadge'), hint: t('tutToWindow'), codes: ['TouchTap', 'TouchMove'] }];
     case 'Q':
     case null:
     default:
@@ -131,6 +133,11 @@ export class TutorialOverlay {
     };
     window.addEventListener('blur', clearPressed);
     document.addEventListener('visibilitychange', clearPressed);
+    subscribeLanguage(() => {
+      if (!this.finished) {
+        this.renderCurrentPrompt();
+      }
+    });
   }
 
   private handleKeyState(code: string, down: boolean): void {
@@ -160,7 +167,7 @@ export class TutorialOverlay {
   private renderCurrentPrompt(): void {
     if (this.finished) return;
     const prompt = this.requestedPrompt;
-    const sig = `${this.mobileMode ? 'M' : 'D'}:${prompt ?? 'NONE'}`;
+    const sig = `${this.mobileMode ? 'M' : 'D'}:${getLanguage()}:${prompt ?? 'NONE'}`;
     if (sig === this.renderedSignature) return;
     this.renderedSignature = sig;
 
