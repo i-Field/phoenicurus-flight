@@ -8,16 +8,14 @@ binding = "ASSETS"
 not_found_handling = "single-page-application"
 run_worker_first = ["/api/*", "/telegram-webhook", "/setup", "/", "/index.html"]
 
-# Добавьте эти 2 блока после создания D1 и KV в Cloudflare Dashboard (или через Settings → Bindings):
-# [[d1_databases]]
-# binding = "DB"
-# database_name = "phoenicurus-flight-db"
-# database_id = "ВСТАВЬТЕ_ID_ВАШЕЙ_D1_БАЗЫ"
-#
-# [[kv_namespaces]]
-# binding = "CACHE"
-# id = "ВСТАВЬТЕ_ID_ВАШЕГО_KV"
-#
-# Необязательные несекретные переменные (секреты BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET задаются только в Variables & Secrets!):
-# [vars]
-# BOT_USERNAME = "имя_вашего_бота_без_собаки"
+[[kv_namespaces]]
+binding = "CACHE"
+id = "6859dc7c064849fb8c75d9ad79f0437e"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "phoenicurus-flight-db"
+database_id = "2ff7962f-d323-40c7-9b46-2a14818efcb2"
+
+[vars]
+BOT_USERNAME = "@redstart_sky_bot"
