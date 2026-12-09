@@ -3,7 +3,7 @@ import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite';
 // Content-Security-Policy injected as a <meta> tag into the built index.html. Static hosts such as
 // GitHub Pages cannot set response headers, so this is the only policy that ships with dist/.
 const PRODUCTION_META_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https:; worker-src 'self' blob:; object-src 'none'; base-uri 'self';";
+  "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https:; worker-src 'self' blob:; object-src 'none'; base-uri 'self';";
 
 function injectProductionCspPlugin(): Plugin {
   return {

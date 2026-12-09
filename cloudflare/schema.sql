@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS players (
   leader_power INTEGER NOT NULL DEFAULT 0,
   total_taps INTEGER NOT NULL DEFAULT 0,
   stars INTEGER NOT NULL DEFAULT 30,
+  best_combo INTEGER NOT NULL DEFAULT 0,
+  is_verified INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

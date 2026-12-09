@@ -58,6 +58,7 @@ export class PersonalCabinetModal {
   public onOpenChange?: (open: boolean) => void;
   public onPurchaseSuccess?: () => void;
   public onRequestCloudLeaders?: () => Promise<CloudLeaderboardEntry[] | null>;
+  public onProfileReset?: () => void;
 
   constructor(
     parent: HTMLElement,
@@ -812,7 +813,7 @@ export class PersonalCabinetModal {
       for (const c of this.cloudLeaders) {
         if (c.playerName === state.playerName) continue;
         merged.push({
-          name: c.playerName,
+          name: c.isVerified ? `${c.playerName} ✓` : c.playerName,
           species: c.species,
           power: c.leaderPower,
           taps: c.totalTaps,
@@ -989,6 +990,7 @@ export class PersonalCabinetModal {
       }
       this.resetConfirmArmed = false;
       this.store.resetProfile();
+      this.onProfileReset?.();
       this.onPurchaseSuccess?.();
       this.flashFeedback('Профиль сброшен к стартовой горихвостке.');
     });

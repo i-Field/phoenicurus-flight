@@ -111,10 +111,15 @@ export async function startGameApp(loadingScreen: LoadingScreen): Promise<void> 
   container.replaceChildren(renderer.domElement);
   const telegramBridge = new TelegramBridge();
   const profileStore = new PlayerProfileStore();
-  const tgUser = telegramBridge.getTelegramUser();
-  if (tgUser && profileStore.getState().playerName === 'Огненная Горихвостка') {
-    profileStore.setPlayerName(tgUser.displayName);
+  const tgHintName = telegramBridge.getTelegramDisplayHint();
+  if (tgHintName && profileStore.getState().playerName === 'Огненная Горихвостка') {
+    profileStore.setPlayerName(tgHintName);
   }
+  void telegramBridge.verifyIdentity().then((res) => {
+    if (res.verified && res.displayName && profileStore.getState().playerName === 'Огненная Горихвостка') {
+      profileStore.setPlayerName(res.displayName);
+    }
+  });
   const tutorialOverlay = new TutorialOverlay(container);
   const journalHud = new SparrowJournalHUD(container);
   const cabinetModal = new PersonalCabinetModal(document.body, profileStore);
@@ -368,18 +373,21 @@ export async function startGameApp(loadingScreen: LoadingScreen): Promise<void> 
     }
     const curState = profileStore.getState();
     void telegramBridge.syncScore({
-      playerId: tgUser?.id ?? curState.playerName,
       playerName: curState.playerName,
       species: curState.selectedSpecies,
       leaderPower: curState.stats.leaderPower,
       totalTaps: curState.stats.totalTaps,
       stars: curState.stars,
+      bestCombo: curState.stats.bestCombo,
     });
   };
   journalHud.onTapAction = () => {
     sparrow.triggerManualTap();
   };
   cabinetModal.onRequestCloudLeaders = () => telegramBridge.fetchLeaderboard();
+  cabinetModal.onProfileReset = () => {
+    void telegramBridge.deleteCloudScore();
+  };
 
   const prevSeedCb = sparrow.onSeedEatenCallback;
   sparrow.onSeedEatenCallback = (pos, total) => {
@@ -402,6 +410,7 @@ export async function startGameApp(loadingScreen: LoadingScreen): Promise<void> 
   let resumeInputAfterCabinet = false;
   cabinetModal.onOpenChange = (open) => {
     birdCam.lookPaused = open;
+    telegramBridge.setBackButtonVisible(open, () => cabinetModal.close());
     if (open) {
       journalHud.setExpanded(false);
       if (gameStarted) {
