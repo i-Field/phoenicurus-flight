@@ -14,7 +14,8 @@ binding = "6859dc7c064849fb8c75d9ad79f0437e"
 [[d1_databases]]
 binding = "DB"
 database_name = "phoenicurus-flight-db"
-database_id = "2ff7962f-d323-40c7-9b46-2a14818efcb2""
+database_id = "2ff7962f-d323-40c7-9b46-2a14818efcb2"
 
 [vars]
 BOT_USERNAME = "@redstart_sky_bot"
+binding = "CACHE"
