@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Полёт Горихвостки — 3D симулятор полёта и тапалка</title>
+    <meta
+      name="description"
+      content="Полёт Горихвостки: 3D-симулятор полёта по европейскому кварталу с 15 видами птиц, раскраской оперения, личным кабинетом и тапалкой в небе."
+    />
+    <meta property="og:title" content="Полёт Горихвостки" />
+    <meta
+      property="og:description"
+      content="Летайте за горихвостку и 14 других птиц, тапайте крыльями в небе, открывайте раскраски и поднимайтесь в рейтинге лидеров."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="loading-screen" class="loading-screen" aria-live="polite">
+      <div class="loading-minimal">
+        <div
+          id="sparrow-progress"
+          class="sparrow-progress"
+          role="progressbar"
+          aria-label="Загрузка игры Полёт Горихвостки"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+        >
+          <svg viewBox="0 0 220 136" width="196" height="121" aria-hidden="true">
+            <defs>
+              <clipPath id="sparrow-fill-clip">
+                <rect id="sparrow-fill-rect" x="14" y="0" width="0" height="136" />
+              </clipPath>
+              <linearGradient id="redstart-tail-grad" x1="0%" y1="50%" x2="100%" y2="30%">
+                <stop offset="0%" stop-color="#ff8c38" />
+                <stop offset="55%" stop-color="#f26422" />
+                <stop offset="100%" stop-color="#d94414" />
+              </linearGradient>
+              <linearGradient id="redstart-breast-grad" x1="20%" y1="0%" x2="80%" y2="100%">
+                <stop offset="0%" stop-color="#ee6b2b" />
+                <stop offset="68%" stop-color="#e35f24" />
+                <stop offset="100%" stop-color="#f6ece0" />
+              </linearGradient>
+            </defs>
+
+            <!-- Base silhouette with warm translucent fiery-orange tail visible immediately -->
+            <g class="sparrow-silhouette-base">
+              <path
+                d="M 60 64 C 72 47, 92 38, 115 37 C 127 36, 136 32, 142 25 C 149 17, 160 13, 171 15 C 181 17, 189 23, 192 31 L 205 35 L 191 41 C 189 51, 182 59, 174 63 C 170 80, 154 92, 132 93 C 110 94, 90 88, 76 79 Z"
+              />
+              <path
+                d="M 118 91 L 114 114 M 114 114 L 105 117 M 114 114 L 123 116 M 134 91 L 133 114 M 133 114 L 125 117 M 133 114 L 143 116"
+                stroke-width="3.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                fill="none"
+              />
+            </g>
+            <path
+              d="M 14 75 L 65 62 L 80 79 L 21 91 L 27 82 Z"
+              class="redstart-tail-base"
+            />
+
+            <!-- Progressive Colored Common Redstart (Горихвостка) Emblem -->
+            <g clip-path="url(#sparrow-fill-clip)">
+              <!-- Legs -->
+              <path
+                d="M 118 91 L 114 114 M 114 114 L 105 117 M 114 114 L 123 116 M 134 91 L 133 114 M 133 114 L 125 117 M 133 114 L 143 116"
+                stroke="#4a3f3c"
+                stroke-width="3.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                fill="none"
+              />
+
+              <!-- Signature Fiery-Orange Tail + Dark Rust Central Strip -->
+              <path d="M 14 75 L 65 62 L 80 79 L 21 91 L 27 82 Z" fill="url(#redstart-tail-grad)" />
+              <path d="M 20 80 L 66 68 L 69 72 L 22 83 Z" fill="#8f3418" opacity="0.72" />
+
+              <!-- Torso & Orange Breast -->
+              <path
+                d="M 60 64 C 72 47, 92 38, 115 37 C 127 36, 136 32, 142 25 C 149 17, 160 13, 171 15 C 181 17, 189 23, 192 31 L 191 41 C 189 51, 182 59, 174 63 C 170 80, 154 92, 132 93 C 110 94, 90 88, 76 79 Z"
+                fill="url(#redstart-breast-grad)"
+              />
+              <!-- Fiery Rump Blend -->
+              <path d="M 59 64 C 66 57, 74 56, 79 66 C 72 72, 65 73, 59 64 Z" fill="#f26422" />
+              <!-- Pale Belly Accent -->
+              <path d="M 88 81 C 106 92, 146 92, 163 75 C 146 84, 114 86, 88 81 Z" fill="#f6ece0" opacity="0.92" />
+
+              <!-- Slate Blue-Grey Crown & Mantle -->
+              <path
+                d="M 62 64 C 73 48, 92 38, 116 37 C 128 36, 137 31, 143 24 C 150 16, 161 13, 172 15 C 180 17, 186 21, 189 27 C 174 26, 158 28, 145 35 C 128 45, 102 58, 72 67 Z"
+                fill="#5c6878"
+              />
+
+              <!-- Folded Dark Wing + Warm Wing-Bar -->
+              <path d="M 78 55 C 97 46, 127 47, 136 60 C 127 72, 95 77, 65 73 Z" fill="#3a3432" />
+              <path d="M 84 61 L 122 57 L 118 62 L 80 65 Z" fill="#cfb99e" />
+
+              <!-- Jet-Black Throat & Face Mask -->
+              <path
+                d="M 150 28 C 163 24, 178 25, 191 31 L 191 41 C 186 52, 175 61, 162 63 C 152 58, 147 44, 150 28 Z"
+                fill="#1b1d24"
+              />
+
+              <!-- Crisp White Forehead ("Лысинка") -->
+              <path d="M 164 20 C 174 19, 184 23, 189 29 C 180 28, 170 28, 162 27 Z" fill="#fffaf0" />
+
+              <!-- Slender Dark Bill -->
+              <path d="M 189 31 L 205 35 L 190 40 Z" fill="#242228" />
+
+              <!-- Eye + Catchlight -->
+              <circle cx="176" cy="30" r="3.4" fill="#121016" />
+              <circle cx="177.2" cy="28.8" r="1.2" fill="#ffffff" />
+            </g>
+          </svg>
+        </div>
+        <div class="loading-brand-title">ПОЛЁТ ГОРИХВОСТКИ</div>
+        <div id="loading-status" class="loading-status">ЗАГРУЗКА</div>
+        <div class="loading-actions">
+          <button id="press-start-btn" class="press-start-btn is-hidden" type="button" data-start="true">
+            НАЧАТЬ ПОЛЁТ
+          </button>
+          <button id="open-cabinet-start-btn" class="start-cabinet-btn is-hidden" type="button" data-cabinet="true">
+            ЛИЧНЫЙ КАБИНЕТ · ПТИЦЫ
+          </button>
+        </div>
+      </div>
+    </div>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

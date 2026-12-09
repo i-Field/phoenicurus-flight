@@ -1,0 +1,17 @@
+name = "sparrow-flight-api"
+main = "worker.ts"
+compatibility_date = "2026-01-01"
+
+# Замените database_id на ID, который выдаст команда:
+# npx wrangler d1 create sparrow-flight-db
+[[d1_databases]]
+binding = "DB"
+database_name = "sparrow-flight-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+# Переменные окружения (не секретные):
+[vars]
+WEBAPP_URL = "https://ВАШ-ДОМЕН.pages.dev"
+
+# Секретный токен Telegram-бота добавляется командой:
+# npx wrangler secret put BOT_TOKEN
