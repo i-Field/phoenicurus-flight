@@ -394,6 +394,30 @@ export async function startGameApp(loadingScreen: LoadingScreen): Promise<void> 
     sparrow.triggerManualTap();
   };
   cabinetModal.onRequestCloudLeaders = () => telegramBridge.fetchLeaderboard();
+  cabinetModal.onRequestDonorsLeaderboard = () => telegramBridge.fetchDonorsLeaderboard();
+  cabinetModal.canPayInApp = () => telegramBridge.canOpenStarsInvoiceInApp();
+  cabinetModal.getVerifiedPlayerId = () => telegramBridge.getEffectivePlayerId();
+  cabinetModal.onOpenBotDonate = (botUsername) => telegramBridge.openBotDonateInTelegram(botUsername);
+  cabinetModal.onDonateTier = async (tierId, species) => {
+    const outcome = await telegramBridge.openStarsDonation(tierId, species);
+    if (outcome.status === 'paid') {
+      profileStore.addStars(outcome.bonusGameStars, t('reasonDonateBonus'));
+      journalHud.spawnThankYouToast(outcome.starsAmount);
+      wakeAudio();
+      audio.triggerCelestaBell(880, 0.12);
+      fx.spawnBurst(sparrow.position, 14, true, 3.6);
+      const curState = profileStore.getState();
+      void telegramBridge.syncScore({
+        playerName: curState.playerName,
+        species: curState.selectedSpecies,
+        leaderPower: curState.stats.leaderPower,
+        totalTaps: curState.stats.totalTaps,
+        stars: curState.stars,
+        bestCombo: curState.stats.bestCombo,
+      });
+    }
+    return outcome;
+  };
   cabinetModal.onProfileReset = () => {
     void telegramBridge.deleteCloudScore();
   };
@@ -442,10 +466,22 @@ export async function startGameApp(loadingScreen: LoadingScreen): Promise<void> 
     wakeAudio();
     cabinetModal.open('birds');
   };
+  loadingScreen.onOpenDonate = () => {
+    wakeAudio();
+    cabinetModal.open('donors');
+  };
   journalHud.onOpenCabinet = () => {
     wakeAudio();
     cabinetModal.toggle();
   };
+  journalHud.onOpenDonate = () => {
+    wakeAudio();
+    cabinetModal.open('donors');
+  };
+
+  if (telegramBridge.getStartTabHint() === 'donors') {
+    cabinetModal.open('donors');
+  }
 
   let lastTelemetryUiMs = 0;
   sparrow.onFlightTelemetry = ({ speedKmh, altitudeM, mode, distanceDeltaM, dt }) => {

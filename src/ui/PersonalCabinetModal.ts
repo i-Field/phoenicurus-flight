@@ -15,7 +15,13 @@ import {
   type PaintableZone,
   type PlayerProfileState,
 } from '../game/PlayerProfileStore.ts';
-import type { CloudLeaderboardEntry } from '../game/TelegramBridge.ts';
+import {
+  DONATION_TIER_OPTIONS,
+  type CloudLeaderboardEntry,
+  type DonationTierId,
+  type DonorsLeaderboardResponse,
+  type StarsDonationOutcome,
+} from '../game/TelegramBridge.ts';
 import {
   subscribeLanguage,
   t,
@@ -32,7 +38,7 @@ import {
 import { createBirdIllustrationSVG } from './BirdIllustrationSVG.ts';
 import { LanguageSwitcher } from './LanguageSwitcher.ts';
 
-type CabinetTab = 'birds' | 'paint' | 'trails' | 'leaders' | 'profile';
+type CabinetTab = 'birds' | 'paint' | 'trails' | 'leaders' | 'donors' | 'profile';
 
 const PAINT_ZONES: ReadonlyArray<{ id: PaintableZone; labelRu: string }> = [
   { id: 'crown', labelRu: 'Шапочка' },
@@ -69,10 +75,24 @@ export class PersonalCabinetModal {
   private feedbackMessage = '';
   private feedbackTimer: number | null = null;
   private cloudLeaders: CloudLeaderboardEntry[] | null = null;
+  private donorsData: DonorsLeaderboardResponse | null = null;
+  private donorsLoading = false;
+  private selectedTierId: DonationTierId = 'star_50';
+  private donatingInFlight = false;
+  private thankYouInfo: { starsAmount: number; bonusGameStars: number; donorName: string } | null =
+    null;
 
   public onOpenChange?: (open: boolean) => void;
   public onPurchaseSuccess?: () => void;
   public onRequestCloudLeaders?: () => Promise<CloudLeaderboardEntry[] | null>;
+  public onRequestDonorsLeaderboard?: () => Promise<DonorsLeaderboardResponse | null>;
+  public onDonateTier?: (
+    tierId: DonationTierId,
+    species: BirdSpecies
+  ) => Promise<StarsDonationOutcome>;
+  public onOpenBotDonate?: (botUsername?: string) => void;
+  public canPayInApp?: () => boolean;
+  public getVerifiedPlayerId?: () => string;
   public onProfileReset?: () => void;
 
   constructor(
@@ -161,6 +181,7 @@ export class PersonalCabinetModal {
       { id: 'paint', label: t('tabPaint') },
       { id: 'trails', label: t('tabTrails') },
       { id: 'leaders', label: t('tabLeaders') },
+      { id: 'donors', label: t('tabDonors') },
       { id: 'profile', label: t('tabProfile') },
     ];
     for (const tabItem of tabs) {
@@ -171,13 +192,10 @@ export class PersonalCabinetModal {
       btn.addEventListener('click', () => {
         this.activeTab = tabItem.id;
         this.resetConfirmArmed = false;
-        if (tabItem.id === 'leaders' && this.onRequestCloudLeaders) {
-          void this.onRequestCloudLeaders().then((rows) => {
-            if (rows && this.isOpen && this.activeTab === 'leaders') {
-              this.cloudLeaders = rows;
-              this.render();
-            }
-          });
+        if (tabItem.id === 'leaders') {
+          this.loadCloudLeaders();
+        } else if (tabItem.id === 'donors') {
+          this.loadDonorsLeaderboard();
         }
         this.render();
       });
@@ -232,8 +250,37 @@ export class PersonalCabinetModal {
     if (document.pointerLockElement) {
       document.exitPointerLock?.();
     }
+    if (this.activeTab === 'leaders') {
+      this.loadCloudLeaders();
+    } else if (this.activeTab === 'donors') {
+      this.loadDonorsLeaderboard();
+    }
     this.render();
     this.onOpenChange?.(true);
+  }
+
+  private loadCloudLeaders(): void {
+    if (!this.onRequestCloudLeaders) return;
+    void this.onRequestCloudLeaders().then((rows) => {
+      if (rows && this.isOpen && this.activeTab === 'leaders') {
+        this.cloudLeaders = rows;
+        this.render();
+      }
+    });
+  }
+
+  private loadDonorsLeaderboard(): void {
+    if (!this.onRequestDonorsLeaderboard) return;
+    this.donorsLoading = true;
+    void this.onRequestDonorsLeaderboard().then((resp) => {
+      this.donorsLoading = false;
+      if (resp) {
+        this.donorsData = resp;
+      }
+      if (this.isOpen && this.activeTab === 'donors') {
+        this.render();
+      }
+    });
   }
 
   public close(): void {
@@ -291,6 +338,7 @@ export class PersonalCabinetModal {
       paint: t('tabPaint'),
       trails: t('tabTrails'),
       leaders: t('tabLeaders'),
+      donors: t('tabDonors'),
       profile: t('tabProfile'),
     };
     for (const [id, btn] of this.tabButtons.entries()) {
@@ -315,6 +363,8 @@ export class PersonalCabinetModal {
       this.renderTrailsTab(state);
     } else if (this.activeTab === 'leaders') {
       this.renderLeadersTab(state);
+    } else if (this.activeTab === 'donors') {
+      this.renderDonorsTab(state);
     } else {
       this.renderProfileTab(state);
     }
@@ -1039,5 +1089,231 @@ export class PersonalCabinetModal {
     profileGrid.appendChild(idCard);
     profileGrid.appendChild(statsCard);
     this.bodyEl.appendChild(profileGrid);
+  }
+
+  private renderDonorsTab(state: PlayerProfileState): void {
+    const grid = document.createElement('div');
+    grid.className = 'cabinet-profile-grid';
+
+    // Left Card: Donate Telegram Stars & Post-Payment Thank-You Card
+    const donateCard = document.createElement('div');
+    donateCard.className = 'cabinet-profile-card';
+
+    if (this.thankYouInfo) {
+      const thankBox = document.createElement('div');
+      thankBox.className = 'cabinet-thankyou-card';
+
+      const thankEmblem = document.createElement('div');
+      thankEmblem.className = 'cabinet-thankyou-emblem';
+      thankEmblem.textContent = '🌟';
+
+      const thankTitle = document.createElement('div');
+      thankTitle.className = 'cabinet-thankyou-title';
+      thankTitle.textContent = `${t('donateThankTitle')} (+${this.thankYouInfo.starsAmount} 🌟)`;
+
+      const thankBody = document.createElement('div');
+      thankBody.className = 'cabinet-thankyou-body';
+      thankBody.textContent = `${this.thankYouInfo.donorName}: ${t('donateThankBody')} (+${this.thankYouInfo.bonusGameStars} ★)`;
+
+      const thankBtn = document.createElement('button');
+      thankBtn.type = 'button';
+      thankBtn.className = 'cabinet-action-btn is-ready';
+      thankBtn.textContent = t('donateThankAnother');
+      thankBtn.addEventListener('click', () => {
+        this.thankYouInfo = null;
+        this.render();
+      });
+
+      thankBox.appendChild(thankEmblem);
+      thankBox.appendChild(thankTitle);
+      thankBox.appendChild(thankBody);
+      thankBox.appendChild(thankBtn);
+      donateCard.appendChild(thankBox);
+    }
+
+    const donateHead = document.createElement('div');
+    donateHead.className = 'cabinet-sub-heading';
+    donateHead.textContent = t('donateCardTitle');
+
+    const donateDesc = document.createElement('div');
+    donateDesc.className = 'cabinet-section-hint cabinet-donate-desc';
+    donateDesc.textContent = t('donateCardDesc');
+
+    donateCard.appendChild(donateHead);
+    donateCard.appendChild(donateDesc);
+
+    const tiersGrid = document.createElement('div');
+    tiersGrid.className = 'cabinet-donate-tiers';
+    for (const tier of DONATION_TIER_OPTIONS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className =
+        this.selectedTierId === tier.id
+          ? 'cabinet-donate-tier-btn is-selected'
+          : 'cabinet-donate-tier-btn';
+
+      const starsLine = document.createElement('span');
+      starsLine.className = 'cabinet-donate-tier-stars';
+      starsLine.textContent = `${tier.stars} 🌟`;
+
+      const nameLine = document.createElement('span');
+      nameLine.className = 'cabinet-donate-tier-name';
+      nameLine.textContent = t(tier.i18nKey);
+
+      const bonusLine = document.createElement('span');
+      bonusLine.className = 'cabinet-donate-tier-bonus';
+      bonusLine.textContent = `+${tier.bonusGameStars} ★`;
+
+      btn.appendChild(starsLine);
+      btn.appendChild(nameLine);
+      btn.appendChild(bonusLine);
+      btn.addEventListener('click', () => {
+        this.selectedTierId = tier.id;
+        this.render();
+      });
+      tiersGrid.appendChild(btn);
+    }
+    donateCard.appendChild(tiersGrid);
+
+    const activeTier =
+      DONATION_TIER_OPTIONS.find((item) => item.id === this.selectedTierId) ??
+      DONATION_TIER_OPTIONS[1];
+    const inAppSupported = this.canPayInApp?.() ?? false;
+
+    if (inAppSupported) {
+      const payBtn = document.createElement('button');
+      payBtn.type = 'button';
+      payBtn.className = 'cabinet-action-btn is-buy cabinet-donate-cta';
+      payBtn.disabled = this.donatingInFlight;
+      payBtn.textContent = this.donatingInFlight
+        ? t('donateOpeningBtn')
+        : `${t('donatePayBtnPrefix')} ${activeTier.stars} 🌟`;
+      payBtn.addEventListener('click', () => {
+        if (this.donatingInFlight || !this.onDonateTier) return;
+        this.donatingInFlight = true;
+        this.render();
+        void this.onDonateTier(activeTier.id, state.selectedSpecies)
+          .then((outcome) => {
+            this.donatingInFlight = false;
+            if (outcome.status === 'paid') {
+              this.thankYouInfo = {
+                starsAmount: outcome.starsAmount,
+                bonusGameStars: outcome.bonusGameStars,
+                donorName: this.store.getState().playerName,
+              };
+              // Refresh donors leaderboard after webhook writes D1
+              this.loadDonorsLeaderboard();
+              window.setTimeout(() => {
+                if (this.isOpen && this.activeTab === 'donors') this.loadDonorsLeaderboard();
+              }, 950);
+              window.setTimeout(() => {
+                if (this.isOpen && this.activeTab === 'donors') this.loadDonorsLeaderboard();
+              }, 2400);
+            } else if (outcome.status === 'cancelled') {
+              this.flashFeedback(t('donateCancelledToast'));
+            } else {
+              this.flashFeedback(outcome.errorMessage || t('donateErrorToast'));
+            }
+            if (this.isOpen) this.render();
+          })
+          .catch(() => {
+            this.donatingInFlight = false;
+            this.flashFeedback(t('donateErrorToast'));
+            if (this.isOpen) this.render();
+          });
+      });
+      donateCard.appendChild(payBtn);
+    } else {
+      const browserHint = document.createElement('div');
+      browserHint.className = 'cabinet-earn-guide';
+      browserHint.textContent = t('donateBrowserHint');
+      donateCard.appendChild(browserHint);
+
+      const openTgBtn = document.createElement('button');
+      openTgBtn.type = 'button';
+      openTgBtn.className = 'cabinet-action-btn is-buy cabinet-donate-cta';
+      openTgBtn.textContent = t('donateOpenTelegramBtn');
+      openTgBtn.addEventListener('click', () => {
+        this.onOpenBotDonate?.(this.donorsData?.botUsername);
+      });
+      donateCard.appendChild(openTgBtn);
+    }
+
+    // Right Card: Star Donors Leaderboard (Кто донатил звёзды 🌟)
+    const hallCard = document.createElement('div');
+    hallCard.className = 'cabinet-profile-card';
+
+    const hallTop = document.createElement('div');
+    hallTop.className = 'cabinet-donors-header';
+
+    const hallHead = document.createElement('div');
+    hallHead.className = 'cabinet-sub-heading';
+    hallHead.textContent = t('donorsHallTitle');
+    hallTop.appendChild(hallHead);
+
+    const totalStarsDonated = this.donorsData?.totalStarsDonated ?? 0;
+    if (totalStarsDonated > 0) {
+      const totalMeta = document.createElement('span');
+      totalMeta.className = 'cabinet-donors-total';
+      totalMeta.textContent = `${t('donorsTotalCollected')}: ${totalStarsDonated} 🌟`;
+      hallTop.appendChild(totalMeta);
+    }
+    hallCard.appendChild(hallTop);
+
+    const donors = this.donorsData?.donors ?? [];
+    if (this.donorsLoading && donors.length === 0) {
+      const loadingMsg = document.createElement('div');
+      loadingMsg.className = 'cabinet-earn-guide';
+      loadingMsg.textContent = t('donorsLoadingText');
+      hallCard.appendChild(loadingMsg);
+    } else if (donors.length === 0) {
+      const emptyMsg = document.createElement('div');
+      emptyMsg.className = 'cabinet-earn-guide';
+      emptyMsg.textContent = t('donorsEmptyText');
+      hallCard.appendChild(emptyMsg);
+    } else {
+      const myPlayerId = this.getVerifiedPlayerId?.() ?? '';
+      const listWrap = document.createElement('div');
+      listWrap.className = 'cabinet-leaderboard-list';
+      donors.forEach((donor, idx) => {
+        const sp = BIRD_SPECIES_MAP.get(donor.species);
+        const isMe = Boolean(myPlayerId && donor.playerId === myPlayerId);
+        const row = document.createElement('div');
+        row.className = isMe ? 'cabinet-leader-row is-player' : 'cabinet-leader-row';
+
+        const place = document.createElement('span');
+        place.className = 'cabinet-leader-place';
+        place.textContent = `#${idx + 1}`;
+
+        const info = document.createElement('div');
+        info.className = 'cabinet-leader-info';
+
+        const title = document.createElement('div');
+        title.className = 'cabinet-leader-name';
+        title.textContent = isMe ? `${donor.playerName} ${t('youMarker')}` : donor.playerName;
+
+        const sub = document.createElement('div');
+        sub.className = 'cabinet-leader-sub';
+        const birdName = sp ? tBirdName(sp.id, sp.nameRu) : t('birdFallback');
+        sub.textContent = `${birdName} · ${donor.donationCount} ${t('giftsPlural')}`;
+
+        info.appendChild(title);
+        info.appendChild(sub);
+
+        const score = document.createElement('strong');
+        score.className = 'cabinet-leader-score';
+        score.textContent = `${donor.totalStars} 🌟`;
+
+        row.appendChild(place);
+        row.appendChild(info);
+        row.appendChild(score);
+        listWrap.appendChild(row);
+      });
+      hallCard.appendChild(listWrap);
+    }
+
+    grid.appendChild(donateCard);
+    grid.appendChild(hallCard);
+    this.bodyEl.appendChild(grid);
   }
 }

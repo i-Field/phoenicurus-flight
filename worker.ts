@@ -37,17 +37,17 @@ export interface WorkerEnv {
 const ALLOWED_SPECIES = new Set([
   'redstart',
   'sparrow',
-  'tit',
-  'robin',
   'blue_tit',
-  'bullfinch',
+  'robin',
   'goldfinch',
-  'wagtail',
-  'nuthatch',
-  'waxwing',
-  'swallow',
+  'warbler',
+  'finch',
+  'great_tit',
+  'bullfinch',
   'kingfisher',
-  'starling',
+  'swallow',
+  'canary',
+  'waxwing',
   'magpie',
   'pigeon',
 ]);
@@ -62,12 +62,62 @@ const TELEGRAM_ORIGINS = new Set([
 ]);
 
 const GUEST_ID_REGEX = /^guest_[a-zA-Z0-9_-]{6,48}$/;
-const WEBHOOK_CACHE_KEY = 'tg:webhook:synced:v1';
+const WEBHOOK_CACHE_KEY = 'tg:webhook:synced:v2';
 const WEBHOOK_CACHE_TTL_SEC = 86_400; // 24h so free-tier KV stays well below daily limits
 const INIT_DATA_MAX_AGE_SEC = 7 * 86_400;
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_REQUESTS = 30;
 const RATE_MAP_MAX_SIZE = 2000;
+
+interface DonationTierConfig {
+  id: 'star_10' | 'star_50' | 'star_100' | 'star_250' | 'star_500';
+  stars: number;
+  bonusGameStars: number;
+  title: string;
+  description: string;
+}
+
+const DONATION_TIERS: readonly DonationTierConfig[] = [
+  {
+    id: 'star_10',
+    stars: 10,
+    bonusGameStars: 100,
+    title: 'Зёрнышко поддержки (10 ★)',
+    description: '10 Telegram Stars для развития «Полёта Горихвостки» + 100 ★ в игре',
+  },
+  {
+    id: 'star_50',
+    stars: 50,
+    bonusGameStars: 550,
+    title: 'Тёплое крыло (50 ★)',
+    description: '50 Telegram Stars для сервера и новых птиц + 550 ★ в игре',
+  },
+  {
+    id: 'star_100',
+    stars: 100,
+    bonusGameStars: 1200,
+    title: 'Золотое перо (100 ★)',
+    description: '100 Telegram Stars · место в Зале меценатов + 1200 ★ в игре',
+  },
+  {
+    id: 'star_250',
+    stars: 250,
+    bonusGameStars: 3500,
+    title: 'Хранитель квартала (250 ★)',
+    description: '250 Telegram Stars · поддержка 3D-обновлений + 3500 ★ в игре',
+  },
+  {
+    id: 'star_500',
+    stars: 500,
+    bonusGameStars: 8000,
+    title: 'Король неба (500 ★)',
+    description: '500 Telegram Stars · высший почёт мецената + 8000 ★ в игре',
+  },
+];
+
+const DONATION_TIER_MAP = new Map<string, DonationTierConfig>(
+  DONATION_TIERS.map((tier) => [tier.id, tier])
+);
 
 let schemaInitialized = false;
 let lastWebhookSyncedUrl = '';
@@ -311,7 +361,75 @@ async function ensureD1Schema(db: D1DatabaseLike): Promise<void> {
     // Column already exists
   }
 
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS donations (
+        charge_id TEXT PRIMARY KEY,
+        player_id TEXT NOT NULL,
+        player_name TEXT NOT NULL,
+        species TEXT NOT NULL DEFAULT 'redstart',
+        stars_amount INTEGER NOT NULL,
+        tier_id TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`
+    )
+    .bind()
+    .run();
+
+  await db
+    .prepare(
+      `CREATE INDEX IF NOT EXISTS idx_donations_player
+       ON donations (player_id, stars_amount DESC)`
+    )
+    .bind()
+    .run();
+
   schemaInitialized = true;
+}
+
+async function buildSignedDonationPayload(
+  botToken: string,
+  tgUserId: string,
+  tierId: string,
+  species: string
+): Promise<string> {
+  const safeSpecies = ALLOWED_SPECIES.has(species) ? species : 'redstart';
+  const randBytes = new Uint8Array(4);
+  crypto.getRandomValues(randBytes);
+  const nonce = bufferToHex(randBytes.buffer);
+  const base = `d|${tgUserId}|${tierId}|${safeSpecies}|${nonce}`;
+  const mac = bufferToHex(await hmacSha256(new TextEncoder().encode(botToken), base)).slice(0, 10);
+  // Telegram invoice_payload limit is 128 bytes; base + mac is ~57 bytes
+  return `${base}|${mac}`;
+}
+
+async function verifySignedDonationPayload(
+  botToken: string | undefined,
+  payload: string
+): Promise<{ tgUserId: string; tierId: string; species: string } | null> {
+  const parts = payload.split('|');
+  if (parts.length !== 6 || parts[0] !== 'd') return null;
+  const [, tgUserId, tierId, species, nonce, mac] = parts;
+  if (
+    !/^[0-9]{1,24}$/.test(tgUserId) ||
+    !DONATION_TIER_MAP.has(tierId) ||
+    !/^[0-9a-z]{4,16}$/i.test(nonce) ||
+    !/^[0-9a-f]{10}$/i.test(mac)
+  ) {
+    return null;
+  }
+  if (!botToken) return null;
+  const base = `d|${tgUserId}|${tierId}|${species}|${nonce}`;
+  const expectedMac = bufferToHex(await hmacSha256(new TextEncoder().encode(botToken), base)).slice(
+    0,
+    10
+  );
+  if (!timingSafeEqualStr(mac.toLowerCase(), expectedMac)) return null;
+  return {
+    tgUserId,
+    tierId,
+    species: ALLOWED_SPECIES.has(species) ? species : 'redstart',
+  };
 }
 
 async function callTelegramApi<T = unknown>(
@@ -353,7 +471,10 @@ async function syncTelegramWebhook(
   const webhookUrl = `${workerOrigin}/telegram-webhook`;
   const secretToken = await resolveWebhookSecret(env, workerOrigin);
   const fingerprint = bufferToHex(
-    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${webhookUrl}|${secretToken}`))
+    await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(`${webhookUrl}|${secretToken}|v2:stars-donate`)
+    )
   ).slice(0, 16);
   const cacheValue = `${webhookUrl}#${fingerprint}`;
 
@@ -381,7 +502,7 @@ async function syncTelegramWebhook(
   try {
     const payload: Record<string, unknown> = {
       url: webhookUrl,
-      allowed_updates: ['message'],
+      allowed_updates: ['message', 'pre_checkout_query', 'callback_query'],
       secret_token: secretToken,
     };
     const resp = await callTelegramApi(env.BOT_TOKEN, 'setWebhook', payload);
@@ -412,12 +533,21 @@ async function sendTelegramStartMenu(
   const isPrivate = chatType === 'private';
 
   // In groups/channels web_app buttons trigger BUTTON_TYPE_INVALID, so use t.me link there
-  const button = isPrivate
+  const playButton = isPrivate
     ? { text: 'Играть в «Полёт Горихвостки»', web_app: { url: webAppUrl } }
     : {
         text: 'Открыть «Полёт Горихвостки»',
         url: cleanBotUser ? `https://t.me/${cleanBotUser}?startapp=flight` : webAppUrl,
       };
+
+  const donateRow = isPrivate
+    ? [{ text: 'Поддержать звёздами 🌟', callback_data: 'donate_menu' }]
+    : [
+        {
+          text: 'Поддержать звёздами 🌟',
+          url: cleanBotUser ? `https://t.me/${cleanBotUser}?start=donate` : webAppUrl,
+        },
+      ];
 
   const text = [
     '<b>Полёт Горихвостки</b>',
@@ -430,8 +560,32 @@ async function sendTelegramStartMenu(
     text,
     parse_mode: 'HTML',
     reply_markup: {
-      inline_keyboard: [[button]],
+      inline_keyboard: [[playButton], donateRow],
     },
+  });
+}
+
+async function sendTelegramDonateMenu(env: WorkerEnv, chatId: number): Promise<void> {
+  if (!env.BOT_TOKEN) return;
+  const rows = [
+    [
+      { text: '10 🌟 (+100 ★)', callback_data: 'donate_tier:star_10' },
+      { text: '50 🌟 (+550 ★)', callback_data: 'donate_tier:star_50' },
+    ],
+    [
+      { text: '100 🌟 (+1200 ★)', callback_data: 'donate_tier:star_100' },
+      { text: '250 🌟 (+3500 ★)', callback_data: 'donate_tier:star_250' },
+    ],
+    [{ text: '500 🌟 · Король неба (+8000 ★)', callback_data: 'donate_tier:star_500' }],
+  ];
+  await callTelegramApi(env.BOT_TOKEN, 'sendMessage', {
+    chat_id: chatId,
+    text: [
+      '<b>Поддержать «Полёт Горихвостки» звёздами 🌟</b>',
+      'Выберите сумму подарка в Telegram Stars. После оплаты вы получите тёплую благодарность, бонусные ★ в игре и почётное место в рейтинге меценатов!',
+    ].join('\n\n'),
+    parse_mode: 'HTML',
+    reply_markup: { inline_keyboard: rows },
   });
 }
 
@@ -471,6 +625,44 @@ async function sendTelegramTopLeaders(
   await callTelegramApi(env.BOT_TOKEN, 'sendMessage', {
     chat_id: chatId,
     text: `<b>Топ-5 пилотов квартала:</b>\n\n${body}`,
+    parse_mode: 'HTML',
+  });
+}
+
+async function sendTelegramTopDonors(env: WorkerEnv, chatId: number): Promise<void> {
+  if (!env.BOT_TOKEN) return;
+  if (!env.DB) {
+    await callTelegramApi(env.BOT_TOKEN, 'sendMessage', {
+      chat_id: chatId,
+      text: 'База D1 ещё не подключена к Worker.',
+    });
+    return;
+  }
+  await ensureD1Schema(env.DB);
+  const res = await env.DB.prepare(
+    `SELECT player_name, SUM(stars_amount) AS total_stars, COUNT(*) AS gifts
+     FROM donations
+     GROUP BY player_id
+     ORDER BY total_stars DESC, MAX(created_at) ASC
+     LIMIT 10`
+  )
+    .bind()
+    .all<{ player_name: string; total_stars: number; gifts: number }>();
+
+  const rows = res.results ?? [];
+  const body =
+    rows.length === 0
+      ? 'Список меценатов пока открыт — станьте первым, кто поддержит игру звёздами 🌟!'
+      : rows
+          .map(
+            (r, i) =>
+              `${i + 1}. <b>${escapeHtml(r.player_name)}</b> — ${Number(r.total_stars)} 🌟`
+          )
+          .join('\n');
+
+  await callTelegramApi(env.BOT_TOKEN, 'sendMessage', {
+    chat_id: chatId,
+    text: `<b>Зал меценатов (звёзды 🌟):</b>\n\n${body}`,
     parse_mode: 'HTML',
   });
 }
@@ -735,6 +927,134 @@ export default {
       return jsonResponse({ leaders, dbReady: true }, 200, allowedOrigin, true);
     }
 
+    // 6b. Create Telegram Stars Donation Invoice (/api/donate/invoice)
+    if (url.pathname === '/api/donate/invoice' && request.method === 'POST') {
+      if (request.headers.get('Origin') && !allowedOrigin) {
+        return jsonResponse({ error: 'Forbidden origin' }, 403, null);
+      }
+      if (!env.BOT_TOKEN) {
+        return jsonResponse({ error: 'Bot token not configured' }, 503, allowedOrigin);
+      }
+      const initData = request.headers.get('X-Telegram-Init-Data');
+      const verifiedTg = await verifyTelegramInitData(initData, env.BOT_TOKEN);
+      if (!verifiedTg) {
+        return jsonResponse(
+          { error: 'Telegram authorization required for Stars invoice' },
+          401,
+          allowedOrigin
+        );
+      }
+
+      const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+      if (!checkRateLimit(`donate:${clientIp}:${verifiedTg.id}`)) {
+        return jsonResponse({ error: 'Too many requests' }, 429, allowedOrigin);
+      }
+
+      let body: Record<string, unknown>;
+      try {
+        body = (await request.json()) as Record<string, unknown>;
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON' }, 400, allowedOrigin);
+      }
+
+      const tierId = typeof body.tierId === 'string' ? body.tierId.trim() : '';
+      const tier = DONATION_TIER_MAP.get(tierId);
+      if (!tier) {
+        return jsonResponse({ error: 'Invalid donation tier' }, 400, allowedOrigin);
+      }
+
+      const speciesRaw = typeof body.species === 'string' ? body.species.trim() : 'redstart';
+      const species = ALLOWED_SPECIES.has(speciesRaw) ? speciesRaw : 'redstart';
+      const payload = await buildSignedDonationPayload(env.BOT_TOKEN, verifiedTg.id, tier.id, species);
+
+      const invoiceRes = await callTelegramApi<string>(env.BOT_TOKEN, 'createInvoiceLink', {
+        title: tier.title,
+        description: tier.description,
+        payload,
+        provider_token: '',
+        currency: 'XTR',
+        prices: [{ label: tier.title, amount: tier.stars }],
+      });
+
+      if (!invoiceRes.ok || !invoiceRes.result) {
+        return jsonResponse(
+          { error: invoiceRes.description || 'Failed to create Stars invoice' },
+          502,
+          allowedOrigin
+        );
+      }
+
+      return jsonResponse(
+        {
+          ok: true,
+          invoiceUrl: invoiceRes.result,
+          tierId: tier.id,
+          starsAmount: tier.stars,
+          bonusGameStars: tier.bonusGameStars,
+        },
+        200,
+        allowedOrigin
+      );
+    }
+
+    // 6c. Telegram Stars Donors Leaderboard (/api/donors)
+    if (url.pathname === '/api/donors' && request.method === 'GET') {
+      const botUsername = (env.BOT_USERNAME || '').replace(/^@/, '').trim();
+      if (!env.DB) {
+        return jsonResponse(
+          { donors: [], totalStarsDonated: 0, dbReady: false, botUsername },
+          200,
+          allowedOrigin,
+          true
+        );
+      }
+      await ensureD1Schema(env.DB);
+      const [listRes, sumRes] = await Promise.all([
+        env.DB.prepare(
+          `SELECT
+             player_id AS playerId,
+             MAX(player_name) AS playerName,
+             MAX(species) AS species,
+             SUM(stars_amount) AS totalStars,
+             COUNT(*) AS donationCount,
+             MAX(created_at) AS lastDonatedAt
+           FROM donations
+           GROUP BY player_id
+           ORDER BY totalStars DESC, lastDonatedAt ASC
+           LIMIT 25`
+        )
+          .bind()
+          .all<{
+            playerId: string;
+            playerName: string;
+            species: string;
+            totalStars: number;
+            donationCount: number;
+            lastDonatedAt: string;
+          }>(),
+        env.DB.prepare(`SELECT COALESCE(SUM(stars_amount), 0) AS grandTotal FROM donations`)
+          .bind()
+          .all<{ grandTotal: number }>(),
+      ]);
+
+      const donors = (listRes.results ?? []).map((row) => ({
+        playerId: row.playerId,
+        playerName: row.playerName,
+        species: ALLOWED_SPECIES.has(row.species) ? row.species : 'redstart',
+        totalStars: Number(row.totalStars) || 0,
+        donationCount: Number(row.donationCount) || 1,
+        lastDonatedAt: row.lastDonatedAt,
+      }));
+      const totalStarsDonated = Number(sumRes.results?.[0]?.grandTotal ?? 0) || 0;
+
+      return jsonResponse(
+        { donors, totalStarsDonated, dbReady: true, botUsername },
+        200,
+        allowedOrigin,
+        true
+      );
+    }
+
     // 7. Telegram Bot Webhook (/telegram-webhook)
     if (url.pathname === '/telegram-webhook' && request.method === 'POST') {
       if (env.BOT_TOKEN) {
@@ -746,16 +1066,178 @@ export default {
       }
 
       let update: {
+        pre_checkout_query?: {
+          id: string;
+          from?: { id?: number; first_name?: string; username?: string };
+          currency?: string;
+          total_amount?: number;
+          invoice_payload?: string;
+        };
+        callback_query?: {
+          id: string;
+          from?: { id?: number; first_name?: string; username?: string };
+          message?: { chat?: { id?: number; type?: string } };
+          data?: string;
+        };
         message?: {
-          from?: { id?: number };
+          from?: { id?: number; first_name?: string; username?: string };
           chat?: { id?: number; type?: string };
           text?: string;
+          successful_payment?: {
+            currency?: string;
+            total_amount?: number;
+            invoice_payload?: string;
+            telegram_payment_charge_id?: string;
+          };
         };
       };
       try {
         update = (await request.json()) as typeof update;
       } catch {
         return jsonResponse({ error: 'Invalid JSON' }, 400, null);
+      }
+
+      // 7a. Pre-Checkout Approval for Telegram Stars
+      if (update.pre_checkout_query && env.BOT_TOKEN) {
+        const pcq = update.pre_checkout_query;
+        const parsed = await verifySignedDonationPayload(
+          env.BOT_TOKEN,
+          pcq.invoice_payload || ''
+        );
+        const tier = parsed ? DONATION_TIER_MAP.get(parsed.tierId) : undefined;
+        const valid =
+          pcq.currency === 'XTR' &&
+          Boolean(parsed) &&
+          Boolean(tier) &&
+          Number(pcq.total_amount) === tier?.stars &&
+          (!pcq.from?.id || String(pcq.from.id) === parsed?.tgUserId);
+
+        await callTelegramApi(env.BOT_TOKEN, 'answerPreCheckoutQuery', {
+          pre_checkout_query_id: pcq.id,
+          ok: valid,
+          ...(valid ? {} : { error_message: 'Некорректные параметры счёта Telegram Stars.' }),
+        });
+        return jsonResponse({ ok: true }, 200, null);
+      }
+
+      // 7b. Inline Button Callback (Donate Menu & Tier Invoice in Chat)
+      if (update.callback_query && env.BOT_TOKEN) {
+        const cq = update.callback_query;
+        const data = (cq.data || '').trim();
+        const chatId = cq.message?.chat?.id;
+        const fromId = cq.from?.id;
+
+        if (data === 'donate_menu' && chatId) {
+          await callTelegramApi(env.BOT_TOKEN, 'answerCallbackQuery', {
+            callback_query_id: cq.id,
+          });
+          await sendTelegramDonateMenu(env, chatId);
+        } else if (data.startsWith('donate_tier:') && chatId && fromId) {
+          const tierId = data.slice('donate_tier:'.length);
+          const tier = DONATION_TIER_MAP.get(tierId);
+          await callTelegramApi(env.BOT_TOKEN, 'answerCallbackQuery', {
+            callback_query_id: cq.id,
+          });
+          if (tier) {
+            const payload = await buildSignedDonationPayload(
+              env.BOT_TOKEN,
+              String(fromId),
+              tier.id,
+              'redstart'
+            );
+            await callTelegramApi(env.BOT_TOKEN, 'sendInvoice', {
+              chat_id: chatId,
+              title: tier.title,
+              description: tier.description,
+              payload,
+              provider_token: '',
+              currency: 'XTR',
+              prices: [{ label: tier.title, amount: tier.stars }],
+            });
+          }
+        } else {
+          await callTelegramApi(env.BOT_TOKEN, 'answerCallbackQuery', {
+            callback_query_id: cq.id,
+          });
+        }
+        return jsonResponse({ ok: true }, 200, null);
+      }
+
+      // 7c. Successful Telegram Stars Payment Recording & Thank-You Message
+      if (update.message?.successful_payment && env.BOT_TOKEN) {
+        const msg = update.message;
+        const sp = msg.successful_payment!;
+        const fromUser = msg.from;
+        const chatId = msg.chat?.id;
+        const parsed = await verifySignedDonationPayload(
+          env.BOT_TOKEN,
+          sp.invoice_payload || ''
+        );
+
+        const tier = parsed ? DONATION_TIER_MAP.get(parsed.tierId) : undefined;
+        const payerMatches =
+          !fromUser?.id || (parsed ? String(fromUser.id) === parsed.tgUserId : false);
+
+        if (
+          sp.currency === 'XTR' &&
+          parsed &&
+          tier &&
+          payerMatches &&
+          Number(sp.total_amount) === tier.stars &&
+          sp.telegram_payment_charge_id
+        ) {
+          const starsAmount = tier.stars;
+          const playerId = `tg_${parsed.tgUserId}`;
+          const donorName = sanitizePlayerName(
+            fromUser?.first_name || fromUser?.username || 'Щедрый Пилот'
+          );
+          const chargeId = sp.telegram_payment_charge_id.slice(0, 128);
+
+          if (env.DB) {
+            await ensureD1Schema(env.DB);
+            await env.DB.prepare(
+              `INSERT OR IGNORE INTO donations
+               (charge_id, player_id, player_name, species, stars_amount, tier_id, created_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'))`
+            )
+              .bind(chargeId, playerId, donorName, parsed.species, starsAmount, parsed.tierId)
+              .run();
+          }
+
+          if (chatId) {
+            const webAppUrl = resolveWebAppUrl(env.WEBAPP_URL, workerOrigin);
+            const donorsWebAppUrl = webAppUrl.includes('?')
+              ? `${webAppUrl}&tab=donors`
+              : `${webAppUrl}?tab=donors`;
+            const cleanBotUser = (env.BOT_USERNAME || '').replace(/^@/, '').trim();
+            const isPrivate = msg.chat?.type === 'private';
+            const openBtn = isPrivate
+              ? { text: 'Открыть рейтинг меценатов 🌟', web_app: { url: donorsWebAppUrl } }
+              : {
+                  text: 'Открыть игру',
+                  url: cleanBotUser ? `https://t.me/${cleanBotUser}?startapp=donors` : webAppUrl,
+                };
+            await callTelegramApi(env.BOT_TOKEN, 'sendMessage', {
+              chat_id: chatId,
+              text: [
+                `<b>Спасибо за поддержку, ${escapeHtml(donorName)}! 🌟</b>`,
+                `Ваш подарок в <b>${starsAmount} 🌟 Telegram Stars</b> записан в Зал меценатов «Полёта Горихвостки».`,
+                'Мы искренне ценим вклад в развитие игры и новых птиц!',
+              ].join('\n\n'),
+              parse_mode: 'HTML',
+              reply_markup: { inline_keyboard: [[openBtn]] },
+            });
+          }
+
+          if (env.ADMIN_CHAT_ID && String(chatId ?? '') !== env.ADMIN_CHAT_ID.trim()) {
+            await callTelegramApi(env.BOT_TOKEN, 'sendMessage', {
+              chat_id: env.ADMIN_CHAT_ID.trim(),
+              text: `🌟 Новый донат: <b>${escapeHtml(donorName)}</b> подарил(а) <b>${starsAmount} 🌟</b>`,
+              parse_mode: 'HTML',
+            });
+          }
+        }
+        return jsonResponse({ ok: true }, 200, null);
       }
 
       const fromId = update.message?.from?.id;
@@ -772,15 +1254,21 @@ export default {
         ) {
           if (env.DB) {
             await ensureD1Schema(env.DB);
-            const countRes = await env.DB.prepare(
-              `SELECT COUNT(*) AS cnt, SUM(total_taps) AS taps FROM players`
-            )
-              .bind()
-              .all<{ cnt: number; taps: number }>();
+            const [countRes, donRes] = await Promise.all([
+              env.DB.prepare(`SELECT COUNT(*) AS cnt, SUM(total_taps) AS taps FROM players`)
+                .bind()
+                .all<{ cnt: number; taps: number }>(),
+              env.DB.prepare(
+                `SELECT COUNT(*) AS cnt, COALESCE(SUM(stars_amount), 0) AS stars FROM donations`
+              )
+                .bind()
+                .all<{ cnt: number; stars: number }>(),
+            ]);
             const row = countRes.results?.[0];
+            const dRow = donRes.results?.[0];
             await callTelegramApi(env.BOT_TOKEN, 'sendMessage', {
               chat_id: chatId,
-              text: `<b>Статистика сервера:</b>\nИгроков в D1: ${Number(row?.cnt ?? 0)}\nВсего тапов: ${Number(row?.taps ?? 0)}`,
+              text: `<b>Статистика сервера:</b>\nИгроков в D1: ${Number(row?.cnt ?? 0)}\nВсего тапов: ${Number(row?.taps ?? 0)}\nДонатов Stars: ${Number(dRow?.cnt ?? 0)} (${Number(dRow?.stars ?? 0)} 🌟)`,
               parse_mode: 'HTML',
             });
           } else {
@@ -789,6 +1277,10 @@ export default {
               text: 'База D1 пока не подключена.',
             });
           }
+        } else if (text.startsWith('/donors')) {
+          await sendTelegramTopDonors(env, chatId);
+        } else if (text.startsWith('/donate') || text === '/start donate') {
+          await sendTelegramDonateMenu(env, chatId);
         } else if (text.startsWith('/top')) {
           await sendTelegramTopLeaders(env, chatId);
         } else if (

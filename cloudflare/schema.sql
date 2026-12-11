@@ -12,3 +12,16 @@ CREATE TABLE IF NOT EXISTS players (
 
 CREATE INDEX IF NOT EXISTS idx_players_leader_power
   ON players (leader_power DESC);
+
+CREATE TABLE IF NOT EXISTS donations (
+  charge_id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL,
+  player_name TEXT NOT NULL,
+  species TEXT NOT NULL DEFAULT 'redstart',
+  stars_amount INTEGER NOT NULL,
+  tier_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_donations_player
+  ON donations (player_id, stars_amount DESC);

@@ -12,6 +12,7 @@ interface TelegramWebAppLike {
   expand?: () => void;
   initData?: string;
   initDataUnsafe?: {
+    start_param?: string;
     user?: {
       id?: number;
       first_name?: string;
@@ -19,10 +20,33 @@ interface TelegramWebAppLike {
     };
   };
   BackButton?: TelegramBackButtonLike;
+  openInvoice?: (
+    url: string,
+    callback?: (status: 'paid' | 'cancelled' | 'failed' | 'pending') => void
+  ) => void;
+  openTelegramLink?: (url: string) => void;
   HapticFeedback?: {
     impactOccurred?: (style: 'light' | 'medium' | 'heavy') => void;
+    notificationOccurred?: (type: 'error' | 'success' | 'warning') => void;
   };
 }
+
+export type DonationTierId = 'star_10' | 'star_50' | 'star_100' | 'star_250' | 'star_500';
+
+export interface DonationTierOption {
+  id: DonationTierId;
+  stars: number;
+  bonusGameStars: number;
+  i18nKey: 'tier10Name' | 'tier50Name' | 'tier100Name' | 'tier250Name' | 'tier500Name';
+}
+
+export const DONATION_TIER_OPTIONS: readonly DonationTierOption[] = [
+  { id: 'star_10', stars: 10, bonusGameStars: 100, i18nKey: 'tier10Name' },
+  { id: 'star_50', stars: 50, bonusGameStars: 550, i18nKey: 'tier50Name' },
+  { id: 'star_100', stars: 100, bonusGameStars: 1200, i18nKey: 'tier100Name' },
+  { id: 'star_250', stars: 250, bonusGameStars: 3500, i18nKey: 'tier250Name' },
+  { id: 'star_500', stars: 500, bonusGameStars: 8000, i18nKey: 'tier500Name' },
+];
 
 export interface CloudLeaderboardEntry {
   playerId: string;
@@ -31,6 +55,29 @@ export interface CloudLeaderboardEntry {
   leaderPower: number;
   totalTaps: number;
   isVerified?: boolean;
+}
+
+export interface CloudDonorEntry {
+  playerId: string;
+  playerName: string;
+  species: BirdSpecies;
+  totalStars: number;
+  donationCount: number;
+  lastDonatedAt?: string;
+}
+
+export interface DonorsLeaderboardResponse {
+  donors: CloudDonorEntry[];
+  totalStarsDonated: number;
+  dbReady: boolean;
+  botUsername?: string;
+}
+
+export interface StarsDonationOutcome {
+  status: 'paid' | 'cancelled' | 'failed' | 'pending' | 'unavailable';
+  starsAmount: number;
+  bonusGameStars: number;
+  errorMessage?: string;
 }
 
 declare global {
@@ -271,6 +318,169 @@ export class TelegramBridge {
       return Array.isArray(data.leaders) ? data.leaders : null;
     } catch {
       return null;
+    }
+  }
+
+  public async fetchDonorsLeaderboard(): Promise<DonorsLeaderboardResponse | null> {
+    if (!this.apiBaseUrl) return null;
+    try {
+      const res = await fetch(`${this.apiBaseUrl}/api/donors`, {
+        method: 'GET',
+      });
+      if (!res.ok) return null;
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) return null;
+      const data = (await res.json()) as DonorsLeaderboardResponse;
+      if (!Array.isArray(data.donors)) return null;
+      return {
+        donors: data.donors,
+        totalStarsDonated: Number(data.totalStarsDonated) || 0,
+        dbReady: Boolean(data.dbReady),
+        botUsername: typeof data.botUsername === 'string' ? data.botUsername : '',
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  public canOpenStarsInvoiceInApp(): boolean {
+    return Boolean(
+      this.apiBaseUrl &&
+        this.webApp?.initData?.trim() &&
+        typeof this.webApp?.openInvoice === 'function'
+    );
+  }
+
+  public getStartTabHint(): 'donors' | null {
+    if (typeof window === 'undefined') return null;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('tab') === 'donors') return 'donors';
+      const startParam = this.webApp?.initDataUnsafe?.start_param || params.get('tgWebAppStartParam');
+      if (startParam === 'donors') return 'donors';
+    } catch {
+      // Ignore query parse failures
+    }
+    return null;
+  }
+
+  public getSafeTelegramBotLink(botUsername?: string): string {
+    const clean = (botUsername || 'redstart_sky_bot').replace(/^@/, '').trim();
+    const valid = /^[a-zA-Z0-9_]{3,64}$/.test(clean) ? clean : 'redstart_sky_bot';
+    return `https://t.me/${valid}?start=donate`;
+  }
+
+  public openBotDonateInTelegram(botUsername?: string): void {
+    const url = this.getSafeTelegramBotLink(botUsername);
+    try {
+      if (typeof this.webApp?.openTelegramLink === 'function') {
+        this.webApp.openTelegramLink(url);
+        return;
+      }
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      anchor.click();
+    } catch {
+      // Fallback ignored
+    }
+  }
+
+  public async openStarsDonation(
+    tierId: DonationTierId,
+    species: BirdSpecies
+  ): Promise<StarsDonationOutcome> {
+    const tierOpt = DONATION_TIER_OPTIONS.find((t) => t.id === tierId) ?? DONATION_TIER_OPTIONS[0];
+    const initData = this.webApp?.initData?.trim() || '';
+    if (!this.apiBaseUrl || !initData || typeof this.webApp?.openInvoice !== 'function') {
+      return {
+        status: 'unavailable',
+        starsAmount: tierOpt.stars,
+        bonusGameStars: tierOpt.bonusGameStars,
+      };
+    }
+
+    try {
+      const res = await fetch(`${this.apiBaseUrl}/api/donate/invoice`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Telegram-Init-Data': initData,
+        },
+        body: JSON.stringify({ tierId, species }),
+      });
+      const contentType = res.headers.get('content-type') || '';
+      const data = contentType.includes('application/json')
+        ? ((await res.json()) as {
+            ok?: boolean;
+            invoiceUrl?: string;
+            starsAmount?: number;
+            bonusGameStars?: number;
+            error?: string;
+          })
+        : {};
+
+      let safeInvoiceUrl = '';
+      if (res.ok && typeof data.invoiceUrl === 'string') {
+        try {
+          const parsedInvoice = new URL(data.invoiceUrl.trim());
+          const host = parsedInvoice.hostname.toLowerCase();
+          if (
+            parsedInvoice.protocol === 'https:' &&
+            (host === 't.me' || host === 'telegram.me')
+          ) {
+            safeInvoiceUrl = parsedInvoice.toString();
+          }
+        } catch {
+          safeInvoiceUrl = '';
+        }
+      }
+
+      if (!safeInvoiceUrl) {
+        return {
+          status: 'failed',
+          starsAmount: tierOpt.stars,
+          bonusGameStars: tierOpt.bonusGameStars,
+          errorMessage: data.error,
+        };
+      }
+
+      const invoiceUrl = safeInvoiceUrl;
+      const starsAmount = Number(data.starsAmount) || tierOpt.stars;
+      const bonusGameStars = Number(data.bonusGameStars) || tierOpt.bonusGameStars;
+
+      const status = await new Promise<'paid' | 'cancelled' | 'failed' | 'pending'>((resolve) => {
+        let settled = false;
+        const finish = (st: 'paid' | 'cancelled' | 'failed' | 'pending') => {
+          if (settled) return;
+          settled = true;
+          resolve(st);
+        };
+        try {
+          this.webApp!.openInvoice!(invoiceUrl, (st) => {
+            finish(st || 'failed');
+          });
+        } catch {
+          finish('failed');
+        }
+      });
+
+      if (status === 'paid') {
+        try {
+          this.webApp?.HapticFeedback?.notificationOccurred?.('success');
+        } catch {
+          // Optional Telegram haptic
+        }
+      }
+
+      return { status, starsAmount, bonusGameStars };
+    } catch {
+      return {
+        status: 'failed',
+        starsAmount: tierOpt.stars,
+        bonusGameStars: tierOpt.bonusGameStars,
+      };
     }
   }
 }

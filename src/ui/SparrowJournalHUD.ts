@@ -87,6 +87,8 @@ export class SparrowJournalHUD {
   private readonly pillBtn: HTMLButtonElement;
   private readonly cabinetBtn: HTMLButtonElement;
   private readonly cabinetLabelEl: HTMLSpanElement;
+  private readonly donateBtn: HTMLButtonElement;
+  private readonly donateLabelEl: HTMLSpanElement;
   private readonly langSwitcher: LanguageSwitcher;
   private readonly starCountEl: HTMLSpanElement;
   private readonly seedCountEl: HTMLSpanElement;
@@ -127,6 +129,7 @@ export class SparrowJournalHUD {
   private mobileMode = false;
   public onToggleMute?: () => boolean;
   public onOpenCabinet?: () => void;
+  public onOpenDonate?: () => void;
   public onTapAction?: () => void;
 
   constructor(parent: HTMLElement) {
@@ -239,11 +242,47 @@ export class SparrowJournalHUD {
       this.onOpenCabinet?.();
     });
 
+    // Compact Donate / Star Donors Button
+    this.donateBtn = document.createElement('button');
+    this.donateBtn.type = 'button';
+    this.donateBtn.className = 'journal-pill donate-hud-btn is-hidden';
+    this.donateBtn.setAttribute('data-donate', 'true');
+    this.donateBtn.setAttribute('aria-label', t('donateBtnAria'));
+
+    const donateStar = document.createElement('span');
+    donateStar.className = 'donate-hud-star';
+    donateStar.setAttribute('aria-hidden', 'true');
+    donateStar.textContent = '🌟';
+
+    this.donateLabelEl = document.createElement('span');
+    this.donateLabelEl.textContent = t('donateHudLabel');
+
+    this.donateBtn.appendChild(donateStar);
+    this.donateBtn.appendChild(this.donateLabelEl);
+
+    let lastDonateTouchMs = 0;
+    this.donateBtn.addEventListener(
+      'touchend',
+      (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        lastDonateTouchMs = performance.now();
+        this.onOpenDonate?.();
+      },
+      { passive: false }
+    );
+    this.donateBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (performance.now() - lastDonateTouchMs < 450) return;
+      this.onOpenDonate?.();
+    });
+
     this.langSwitcher = new LanguageSwitcher('hud');
     this.langSwitcher.root.classList.add('is-hidden');
 
     topBar.appendChild(this.pillBtn);
     topBar.appendChild(this.cabinetBtn);
+    topBar.appendChild(this.donateBtn);
     topBar.appendChild(this.langSwitcher.root);
 
     // Expandable Postcard Checklist (one row per deed)
@@ -402,6 +441,8 @@ export class SparrowJournalHUD {
     this.pillBtn.setAttribute('aria-label', t('deedsToggleAria'));
     this.cabinetBtn.setAttribute('aria-label', t('cabinetBtnAria'));
     this.cabinetLabelEl.textContent = t('cabinetLabel');
+    this.donateBtn.setAttribute('aria-label', t('donateBtnAria'));
+    this.donateLabelEl.textContent = t('donateHudLabel');
     this.tapperBtn.setAttribute('aria-label', t('tapBtnAria'));
     this.tapperTitleEl.textContent = t('tapInFlightBtn');
     for (const deed of SPARROW_DEEDS) {
@@ -429,6 +470,7 @@ export class SparrowJournalHUD {
   public setCabinetButtonVisible(visible: boolean): void {
     this.cabinetVisible = visible;
     this.cabinetBtn.classList.toggle('is-hidden', !visible);
+    this.donateBtn.classList.toggle('is-hidden', !visible);
     this.langSwitcher.root.classList.toggle('is-hidden', !visible);
     this.root.classList.toggle('is-cabinet-hidden', !visible && !this.visible);
     this.telemetryEl.classList.toggle('is-hidden', !visible);
@@ -588,6 +630,31 @@ export class SparrowJournalHUD {
         toast.remove();
       }, 420);
     }, 2600);
+  }
+
+  public spawnThankYouToast(starsAmount: number): void {
+    const toast = document.createElement('div');
+    toast.className = 'journal-toast is-royal';
+
+    const stamp = document.createElement('span');
+    stamp.className = 'journal-toast-stamp';
+    stamp.setAttribute('aria-hidden', 'true');
+    stamp.textContent = '🌟';
+
+    const title = document.createElement('span');
+    title.className = 'journal-toast-label';
+    title.textContent = `${t('donateThankTitle')} (+${starsAmount} 🌟)`;
+
+    toast.appendChild(stamp);
+    toast.appendChild(title);
+    this.toastHost.appendChild(toast);
+
+    window.setTimeout(() => {
+      toast.classList.add('is-leaving');
+      window.setTimeout(() => {
+        toast.remove();
+      }, 420);
+    }, 4200);
   }
 
   public spawnCoronationToast(): void {

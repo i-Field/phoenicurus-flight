@@ -120,7 +120,8 @@ canvas {
 
 .loading-status.is-hidden,
 .press-start-btn.is-hidden,
-.start-cabinet-btn.is-hidden {
+.start-cabinet-btn.is-hidden,
+.start-donate-btn.is-hidden {
   display: none;
 }
 
@@ -131,11 +132,13 @@ canvas {
   gap: 10px;
 }
 
-.start-cabinet-btn {
+.start-cabinet-btn,
+.start-donate-btn {
   appearance: none;
   border: 1.5px solid rgba(58, 45, 36, 0.34);
   background: rgba(251, 245, 232, 0.9);
   color: #4a3728;
+  min-height: 44px;
   padding: 9px 22px;
   border-radius: 999px;
   font-family: inherit;
@@ -145,12 +148,21 @@ canvas {
   text-transform: uppercase;
   cursor: pointer;
   touch-action: manipulation;
+  white-space: nowrap;
   box-shadow: 0 3px 10px rgba(38, 28, 18, 0.09);
   transition: transform 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
 }
 
+.start-donate-btn {
+  border-color: rgba(208, 134, 24, 0.56);
+  background: #fff7df;
+  color: #6b3f08;
+}
+
 .start-cabinet-btn:hover,
-.start-cabinet-btn:focus-visible {
+.start-cabinet-btn:focus-visible,
+.start-donate-btn:hover,
+.start-donate-btn:focus-visible {
   outline: none;
   background: #fffcf5;
   border-color: #c86428;
@@ -158,7 +170,8 @@ canvas {
   transform: translateY(-1px);
 }
 
-.start-cabinet-btn:active {
+.start-cabinet-btn:active,
+.start-donate-btn:active {
   transform: translateY(1px);
 }
 
@@ -426,13 +439,26 @@ canvas {
 }
 
 .journal-pill.is-hidden,
-.cabinet-btn.is-hidden {
+.cabinet-btn.is-hidden,
+.donate-hud-btn.is-hidden {
   display: none;
 }
 
 .cabinet-btn {
   gap: 7px;
   border-color: rgba(196, 128, 34, 0.36);
+}
+
+.donate-hud-btn {
+  gap: 6px;
+  border-color: rgba(214, 140, 24, 0.5);
+  background: rgba(255, 247, 224, 0.95);
+  color: #6b3f08;
+}
+
+.donate-hud-star {
+  font-size: 13.5px;
+  line-height: 1;
 }
 
 .cabinet-hud-star {
@@ -679,7 +705,7 @@ canvas {
 
 @media (max-width: 680px) {
   .journal-toast-host {
-    top: calc(env(safe-area-inset-top, 0px) + 56px);
+    top: calc(env(safe-area-inset-top, 0px) + 92px);
     left: calc(env(safe-area-inset-left, 0px) + 14px);
     right: auto;
     align-items: flex-start;
@@ -1075,6 +1101,9 @@ canvas {
 
 .cabinet-tab-btn {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
   border: 1.5px solid transparent;
   background: transparent;
   color: #5b4c3f;
@@ -1196,6 +1225,7 @@ canvas {
 .cabinet-action-btn {
   appearance: none;
   width: 100%;
+  min-height: 42px;
   padding: 9px 12px;
   border-radius: 11px;
   border: 1.5px solid transparent;
@@ -1900,4 +1930,124 @@ canvas {
   font-weight: 700;
   opacity: 0.6;
 }
+
+/* Telegram Stars Donate Tab, Thank-You Card & Star Donors Hall */
+.cabinet-donate-desc {
+  margin-bottom: 4px;
+}
+
+.cabinet-donate-tiers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 8px;
+}
+
+.cabinet-donate-tier-btn {
+  appearance: none;
+  min-height: 68px;
+  padding: 10px 10px;
+  border-radius: 12px;
+  border: 1.5px solid #dfd2bc;
+  background: #fbf5e8;
+  color: #2c241e;
+  font-family: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background-color 0.14s ease, transform 0.1s ease;
+}
+
+.cabinet-donate-tier-btn:hover {
+  border-color: #c86428;
+  background: #fff9ec;
+}
+
+.cabinet-donate-tier-btn:focus-visible {
+  outline: 2px solid #c86428;
+  outline-offset: 2px;
+}
+
+.cabinet-donate-tier-btn.is-selected {
+  border-color: #d98718;
+  background: #fff6dc;
+  box-shadow: 0 0 0 2px rgba(217, 135, 24, 0.2);
+}
+
+.cabinet-donate-tier-stars {
+  font-size: 15px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #7c4209;
+  white-space: nowrap;
+}
+
+.cabinet-donate-tier-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #4f4136;
+  line-height: 1.25;
+}
+
+.cabinet-donate-tier-bonus {
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #2c6d3c;
+  white-space: nowrap;
+}
+
+.cabinet-donate-cta {
+  min-height: 46px;
+  font-size: 14px;
+}
+
+.cabinet-thankyou-card {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #eef9ef;
+  border: 1.5px solid #4ca05f;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.cabinet-thankyou-emblem {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.cabinet-thankyou-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: #1f5c2d;
+}
+
+.cabinet-thankyou-body {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #2f4b34;
+}
+
+.cabinet-donors-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cabinet-donors-total {
+  font-size: 12.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #8f4e0c;
+  white-space: nowrap;
+}
+
 

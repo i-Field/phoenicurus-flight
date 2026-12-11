@@ -16,6 +16,7 @@ export class LoadingScreen {
   private readonly statusEl: HTMLElement | null;
   private readonly startBtn: HTMLButtonElement | null;
   private readonly cabinetBtn: HTMLButtonElement | null;
+  private readonly donateBtn: HTMLButtonElement | null;
   private readonly langSwitcher: LanguageSwitcher | null = null;
 
   private targetProgress = 0;
@@ -26,6 +27,7 @@ export class LoadingScreen {
   private lastTickMs = 0;
 
   public onOpenCabinet?: () => void;
+  public onOpenDonate?: () => void;
 
   constructor() {
     syncDocumentMeta();
@@ -36,6 +38,7 @@ export class LoadingScreen {
     this.statusEl = document.getElementById('loading-status');
     this.startBtn = document.getElementById('press-start-btn') as HTMLButtonElement | null;
     this.cabinetBtn = document.getElementById('open-cabinet-start-btn') as HTMLButtonElement | null;
+    this.donateBtn = document.getElementById('open-donate-start-btn') as HTMLButtonElement | null;
     if (this.root) {
       this.langSwitcher = new LanguageSwitcher('loading');
       this.root.appendChild(this.langSwitcher.root);
@@ -58,6 +61,9 @@ export class LoadingScreen {
     }
     if (this.cabinetBtn) {
       this.cabinetBtn.textContent = t('openCabinetStartBtn');
+    }
+    if (this.donateBtn) {
+      this.donateBtn.textContent = t('donateStartBtn');
     }
   }
 
@@ -141,12 +147,17 @@ export class LoadingScreen {
     if (this.cabinetBtn) {
       this.cabinetBtn.classList.add('is-hidden');
     }
+    if (this.donateBtn) {
+      this.donateBtn.classList.add('is-hidden');
+    }
   }
 
   private isCabinetTarget(target: EventTarget | null): boolean {
     if (!(target instanceof Element)) return false;
     return Boolean(
-      target.closest('[data-cabinet], [data-lang-ui], .lang-switcher, .cabinet-overlay, .start-cabinet-btn')
+      target.closest(
+        '[data-cabinet], [data-donate], [data-lang-ui], .lang-switcher, .cabinet-overlay, .start-cabinet-btn, .start-donate-btn'
+      )
     );
   }
 
@@ -192,6 +203,9 @@ export class LoadingScreen {
     if (this.cabinetBtn) {
       this.cabinetBtn.classList.remove('is-hidden');
     }
+    if (this.donateBtn) {
+      this.donateBtn.classList.remove('is-hidden');
+    }
 
     await new Promise<void>((resolve) => {
       const triggerStart = (e?: Event) => {
@@ -209,6 +223,12 @@ export class LoadingScreen {
         e.preventDefault();
         e.stopPropagation();
         this.onOpenCabinet?.();
+      };
+
+      const onDonateClick = (e: Event) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.onOpenDonate?.();
       };
 
       const onKeyDown = (e: KeyboardEvent) => {
@@ -235,6 +255,8 @@ export class LoadingScreen {
         this.startBtn?.removeEventListener('touchend', onRootTouchEnd);
         this.cabinetBtn?.removeEventListener('click', onCabinetClick);
         this.cabinetBtn?.removeEventListener('touchend', onCabinetClick);
+        this.donateBtn?.removeEventListener('click', onDonateClick);
+        this.donateBtn?.removeEventListener('touchend', onDonateClick);
         this.root?.removeEventListener('click', onRootClick);
         this.root?.removeEventListener('touchend', onRootTouchEnd);
         window.removeEventListener('keydown', onKeyDown, true);
@@ -244,6 +266,8 @@ export class LoadingScreen {
       this.startBtn?.addEventListener('touchend', onRootTouchEnd, { passive: false });
       this.cabinetBtn?.addEventListener('click', onCabinetClick);
       this.cabinetBtn?.addEventListener('touchend', onCabinetClick, { passive: false });
+      this.donateBtn?.addEventListener('click', onDonateClick);
+      this.donateBtn?.addEventListener('touchend', onDonateClick, { passive: false });
       this.root?.addEventListener('click', onRootClick);
       this.root?.addEventListener('touchend', onRootTouchEnd, { passive: false });
       window.addEventListener('keydown', onKeyDown, true);

@@ -113,7 +113,7 @@ export class MobileTouchControls {
     if (!(target instanceof Element)) return false;
     return Boolean(
       target.closest(
-        '.journal-top-bar, .journal-card, .press-start-btn, .start-cabinet-btn, .cabinet-btn, .cabinet-overlay, .cabinet-modal, .tapper-hud, .tapper-btn, .lang-switcher, .lang-menu, [data-lang-ui], .loading-screen:not(.is-loaded)'
+        '.journal-top-bar, .journal-card, .press-start-btn, .start-cabinet-btn, .start-donate-btn, .cabinet-btn, .donate-hud-btn, .cabinet-overlay, .cabinet-modal, .tapper-hud, .tapper-btn, .lang-switcher, .lang-menu, [data-lang-ui], [data-donate], .loading-screen:not(.is-loaded)'
       )
     );
   }
