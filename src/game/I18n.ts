@@ -646,6 +646,15 @@ export const UI_STRINGS = {
     fr: 'Langue du jeu',
     zh: '游戏语言',
   },
+  landingSubtitle: {
+    ru: '3D-полёт над солнечным кварталом · 15 видов птиц · рейтинг в небе',
+    uk: '3D-політ над сонячним кварталом · 15 видів птахів · рейтинг у небі',
+    en: '3D flight over the sunlit quarter · 15 bird species · sky leaderboard',
+    es: 'Vuelo 3D sobre el barrio soleado · 15 especies de aves · ranking en el cielo',
+    de: '3D-Flug über das sonnige Viertel · 15 Vogelarten · Himmels-Rangliste',
+    fr: 'Vol 3D sur le quartier ensoleillé · 15 espèces d’oiseaux · classement céleste',
+    zh: '飞越阳光街区的 3D 体验 · 15 种鸟类 · 云端排行榜',
+  },
   donateStartBtn: {
     ru: 'ПОДДЕРЖАТЬ ЗВЁЗДАМИ 🌟',
     uk: 'ПІДТРИМАТИ ЗІРКАМИ 🌟',

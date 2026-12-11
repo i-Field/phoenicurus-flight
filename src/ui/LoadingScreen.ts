@@ -13,6 +13,7 @@ export class LoadingScreen {
   private readonly progressRoot: HTMLElement | null;
   private readonly fillRect: SVGRectElement | null;
   private readonly brandTitleEl: HTMLElement | null;
+  private readonly subtitleEl: HTMLElement | null;
   private readonly statusEl: HTMLElement | null;
   private readonly startBtn: HTMLButtonElement | null;
   private readonly cabinetBtn: HTMLButtonElement | null;
@@ -35,6 +36,7 @@ export class LoadingScreen {
     this.progressRoot = document.getElementById('sparrow-progress');
     this.fillRect = document.getElementById('sparrow-fill-rect') as SVGRectElement | null;
     this.brandTitleEl = this.root?.querySelector('.loading-brand-title') ?? null;
+    this.subtitleEl = document.getElementById('loading-subtitle');
     this.statusEl = document.getElementById('loading-status');
     this.startBtn = document.getElementById('press-start-btn') as HTMLButtonElement | null;
     this.cabinetBtn = document.getElementById('open-cabinet-start-btn') as HTMLButtonElement | null;
@@ -52,6 +54,9 @@ export class LoadingScreen {
   private syncLocalizedTexts(): void {
     if (this.brandTitleEl) {
       this.brandTitleEl.textContent = t('brandTitle');
+    }
+    if (this.subtitleEl) {
+      this.subtitleEl.textContent = t('landingSubtitle');
     }
     if (this.statusEl && !this.hasError) {
       this.statusEl.textContent = t('loadingStatus');
